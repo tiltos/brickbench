@@ -4,9 +4,8 @@ import { makeBricks, brickMats, U, HP, FLOOR } from './brickKit.js';
 import { rainGlassTexture } from '../themeTextures.js';
 import { makeKit, shadowSpot } from './kit.js';
 
-// K's apartment as a brick diorama around the bench. Same layout as the baked
-// version (blender/apartment_layout.py), but every surface is voxelised into
-// studded bricks and plates and drawn as instanced meshes.
+// K's apartment as a brick diorama around the bench: every surface is
+// voxelised into studded bricks and plates and drawn as instanced meshes.
 //
 // Scale: the room is a giant-brick build. Scenery bricks are play bricks at 5x,
 // so one stud is 4 cm and a brick course is 4.8 cm; the 4.8 m room is 121 studs
@@ -44,7 +43,7 @@ export function buildBrickApartment() {
   };
   const WARM = '#fff0d6';
 
-  // A wall slab with rectangular openings, like wall() in the Blender layout.
+  // A wall slab with rectangular openings.
   // axis 'x': the slab spans x in [f0, f1] and runs along z; holes are [a0, a1, y0, y1].
   const wall = (axis, f0, f1, a0, a1, holes, col, o = {}) => {
     const y0 = o.y0 ?? FLOOR, y1 = o.y1 ?? CEIL;
