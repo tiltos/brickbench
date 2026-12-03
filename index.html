@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Brickbench</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='11' width='26' height='17' rx='2' fill='%23b3140c'/><rect x='6' y='6' width='8' height='6' rx='1.5' fill='%23b3140c'/><rect x='18' y='6' width='8' height='6' rx='1.5' fill='%23b3140c'/></svg>" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <div class="vignette"></div>
+    <div class="theme-fade"></div>
+
+    <div id="loading">
+      <div class="loading-card">
+        <div class="brand big"><span class="logo"></span>Brickbench</div>
+        <p>Tipping out the bricks…</p>
+      </div>
+    </div>
+
+    <header class="bar top-left panel">
+      <div class="brand"><span class="logo"></span>Brickbench</div>
+      <div id="stats" class="stats">—</div>
+    </header>
+
+    <nav class="bar top-right panel">
+      <label class="theme-pick" title="Change the workshop around your bench">
+        <span>Workshop</span>
+        <select id="theme" aria-label="Workshop theme"></select>
+      </label>
+      <label class="mat-pick" title="Colour of the working mat">
+        <span>Mat</span>
+        <input id="mat-color" type="color" aria-label="Working mat colour" />
+      </label>
+      <button id="mat-auto" class="icon mini" title="Match the mat to the workshop" aria-label="Match the mat to the workshop">↺</button>
+      <span class="sep"></span>
+      <button id="btn-saves" title="Save or load a creation">Saves</button>
+      <button id="btn-export" title="Download this bench as a file">Export</button>
+      <button id="btn-import" title="Load a creation file">Import</button>
+      <span class="sep"></span>
+      <button id="btn-clear" title="Take the build apart and return its bricks to the tray">Break down</button>
+      <button id="btn-reset" title="Start over with a fresh tray of bricks">New bench</button>
+      <span class="sep"></span>
+      <button id="btn-sound" class="icon" title="Toggle sound" aria-pressed="true">♪</button>
+      <button id="btn-palette" class="icon" title="Show or hide the parts (B)" aria-pressed="true">▦</button>
+      <button id="btn-help" class="icon" title="Show or hide the controls (H)" aria-pressed="true">?</button>
+      <input id="file-input" type="file" accept=".json,application/json" hidden />
+    </nav>
+
+    <aside id="help" class="panel help">
+      <div class="panel-head">
+        <h2>Controls</h2>
+        <button id="help-hide" class="icon mini" title="Hide the controls (H)" aria-label="Hide the controls">×</button>
+      </div>
+      <dl>
+        <dt>Click a brick</dt><dd>Pick it up with everything built on it — click again to put it down</dd>
+        <dt><kbd>Shift</kbd>-click a brick</dt><dd>Take just that one brick</dd>
+        <dt>Drag a brick</dt><dd>Carry and drop in one motion</dd>
+        <dt><kbd>R</kbd> / <kbd>Q</kbd></dt><dd>Turn what you're holding</dd>
+        <dt><kbd>Del</kbd></dt><dd>Bin what you're holding</dd>
+        <dt><kbd>Esc</kbd></dt><dd>Let go</dd>
+        <dt>Drag the desk / right-drag</dt><dd>Look around — keep dragging up to tilt the view upward</dd>
+        <dt>Click / drag a part</dt><dd>Tip one into the tray, or drag it straight onto the build</dd>
+        <dt><kbd>B</kbd> / <kbd>H</kbd></dt><dd>Show or hide the parts / these controls</dd>
+        <dt><kbd>/</kbd> / <kbd>C</kbd></dt><dd>Search the parts / choose a colour</dd>
+        <dt>Scroll</dt><dd>Zoom</dd>
+        <dt><kbd>Shift</kbd>-drag / middle-drag</dt><dd>Slide the view</dd>
+      </dl>
+      <p>A glowing ghost shows where a brick will click on. Anywhere else, it drops loose and stays assembled. Pins and axles push down into Technic beam holes.</p>
+    </aside>
+
+    <section id="palette" class="panel palette">
+      <div class="palette-head">
+        <div id="groups" class="groups" role="tablist" aria-label="Part family"></div>
+        <input id="part-search" class="search" type="search" placeholder="Search all parts — 2x4, arch, 3001…" aria-label="Search parts" autocomplete="off" />
+        <button id="color-btn" class="color-btn" title="Choose a colour (C)" aria-haspopup="dialog" aria-expanded="false">
+          <span id="color-dot" class="dot"></span><span id="color-name" class="color-name"></span><span class="caret">▾</span>
+        </button>
+        <button id="palette-hide" class="icon mini" title="Hide the parts (B)" aria-label="Hide the parts">×</button>
+      </div>
+      <div class="palette-body">
+        <nav id="cats" class="cats" aria-label="Part category"></nav>
+        <div id="parts" class="parts"></div>
+      </div>
+      <div id="color-pop" class="color-pop" role="dialog" aria-label="Colours" hidden>
+        <div class="color-pop-head">
+          <input id="color-search" class="search" type="search" placeholder="Search colours — sand green, trans, pearl…" aria-label="Search colours" autocomplete="off" />
+          <label class="check" title="Show only the colours this part was really made in"><input id="color-made" type="checkbox" /> <span id="color-made-part">Made in this part</span></label>
+        </div>
+        <div id="color-list" class="color-list"></div>
+        <div id="color-info" class="color-info">&nbsp;</div>
+      </div>
+    </section>
+
+    <div id="toast" class="toast" role="status"></div>
+
+    <dialog id="dlg-saves" class="dialog">
+      <form method="dialog" class="dlg-head">
+        <h2>Saved creations</h2>
+        <button class="icon" aria-label="Close">×</button>
+      </form>
+      <div class="save-row">
+        <input id="save-name" type="text" maxlength="40" placeholder="Name this creation" autocomplete="off" />
+        <button id="save-go" class="primary">Save</button>
+      </div>
+      <ul id="save-list" class="save-list"></ul>
+      <p class="hint">Saves live in this browser. Use Export for a file you can keep or share.</p>
+    </dialog>
+
+    <dialog id="dlg-confirm" class="dialog small">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-body"></p>
+      <div class="dlg-actions">
+        <button id="confirm-no">Cancel</button>
+        <button id="confirm-yes" class="primary"></button>
+      </div>
+    </dialog>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
