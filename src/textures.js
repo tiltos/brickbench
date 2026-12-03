@@ -116,7 +116,10 @@ export function plasterTexture({ color = '#cfc6b6', seed = 3, repeat = [3, 2] } 
 // Self-healing cutting mat with a centimetre grid.
 // A cutting mat in any colour: the print is a lighter tint of the mat on dark
 // colours and a darker one on pale colours.
-export function matTexture(wCm, dCm, color = '#1f5a47') {
+// The printed grid is the build grid: one square per stud, a heavier line every
+// four studs. `grid` is { x, z, nx, nz, pitch }: where the grid starts, in cm
+// from the mat's back-left corner, how many studs it spans and the stud pitch.
+export function matTexture(wCm, dCm, color = '#1f5a47', grid = { x: 1, z: 1, nx: wCm - 2, nz: dCm - 2, pitch: 1 }) {
   const s = 44; // px per cm
   const [c, ctx] = canvas(wCm * s, dCm * s);
   const rand = rng(11);
@@ -128,26 +131,29 @@ export function matTexture(wCm, dCm, color = '#1f5a47') {
   ctx.fillStyle = '#' + base.getHexString();
   ctx.fillRect(0, 0, c.width, c.height);
   grainNoise(ctx, c.width, c.height, 10, rand);
-  const m = s; // margin
+  const x0 = grid.x * s, z0 = grid.z * s, step = grid.pitch * s;
+  const x1 = x0 + grid.nx * step, z1 = z0 + grid.nz * step;
+  const heavy = (i, n) => i % 4 === 0 || i === n;
   ctx.strokeStyle = ink(0.34);
-  for (let x = 0; x <= wCm - 2; x++) {
-    ctx.lineWidth = x % 5 === 0 ? 2.2 : 0.8;
+  for (let i = 0; i <= grid.nx; i++) {
+    ctx.lineWidth = heavy(i, grid.nx) ? 2.2 : 0.8;
     ctx.beginPath();
-    ctx.moveTo(m + x * s, m);
-    ctx.lineTo(m + x * s, c.height - m);
+    ctx.moveTo(x0 + i * step, z0);
+    ctx.lineTo(x0 + i * step, z1);
     ctx.stroke();
   }
-  for (let y = 0; y <= dCm - 2; y++) {
-    ctx.lineWidth = y % 5 === 0 ? 2.2 : 0.8;
+  for (let j = 0; j <= grid.nz; j++) {
+    ctx.lineWidth = heavy(j, grid.nz) ? 2.2 : 0.8;
     ctx.beginPath();
-    ctx.moveTo(m, m + y * s);
-    ctx.lineTo(c.width - m, m + y * s);
+    ctx.moveTo(x0, z0 + j * step);
+    ctx.lineTo(x1, z0 + j * step);
     ctx.stroke();
   }
+  // Stud counts along the front edge.
   ctx.fillStyle = ink(0.55);
   ctx.font = `${s * 0.36}px system-ui, sans-serif`;
   ctx.textAlign = 'center';
-  for (let x = 0; x <= wCm - 2; x += 5) ctx.fillText(String(x), m + x * s, c.height - m * 0.4);
+  for (let i = 0; i <= grid.nx; i += 4) ctx.fillText(String(i), x0 + i * step, z1 + s * 0.55);
   // Old knife scores.
   for (let i = 0; i < 40; i++) {
     ctx.strokeStyle = `rgba(0,0,0,${0.08 + rand() * 0.16})`;

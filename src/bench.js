@@ -28,7 +28,11 @@ export function buildBench(scene) {
     if (color === matColor) return;
     matColor = color;
     if (matMat.map) matMat.map.dispose();
-    matMat.map = matTexture(MAT.w, MAT.d, color);
+    matMat.map = matTexture(MAT.w, MAT.d, color, {
+      x: BASE_ORIGIN.x + GRID.x0 * P - (MAT.x - MAT.w / 2),
+      z: BASE_ORIGIN.z + GRID.z0 * P - (MAT.z - MAT.d / 2),
+      nx: GRID.x1 - GRID.x0, nz: GRID.z1 - GRID.z0, pitch: P,
+    });
     matMat.needsUpdate = true;
   };
   setMat();

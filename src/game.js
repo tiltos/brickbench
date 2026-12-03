@@ -15,6 +15,13 @@ const key2 = (x, z) => `${x},${z}`;
 const key3 = (x, y, z) => `${x},${y},${z}`;
 const RIGID = /^t[A-Z]|hinges|baseplates/; // parts that have to stay dead square
 const JQ = new THREE.Quaternion(), JE = new THREE.Euler();
+// Depth-only pass for see-through bricks, drawn after everything opaque.
+const SHELL = new THREE.MeshBasicMaterial({
+  colorWrite: false, transparent: true,
+  stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
+});
+const NO_DRAW = new THREE.MeshBasicMaterial({ visible: false });
+const INSIDE = 0.16; // how strongly a see-through brick's own underside shows: about a fifth of full
 const yawQuat = (rot, out = new THREE.Quaternion()) => out.setFromAxisAngle(UP, (rot * Math.PI) / 2);
 const mod4 = (n) => ((n % 4) + 4) % 4;
 // A pin or axle ('r') may share space with a hole ('h'); nothing else overlaps.
@@ -176,6 +183,27 @@ export class Game {
     const mesh = new THREE.Mesh(getPartGeometry(def), def.glass ? [mat, this.glassMat] : mat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    if (mat.transparent) {
+      // See-through plastic mostly shows the world behind it. Its outer
+      // surface claims the depth buffer (and marks the stencil) so the main
+      // pass draws only that surface; then its own tubes and inner walls are
+      // laid over it as a faint hint, wherever a see-through surface is in front.
+      const key = `${color}:inside`;
+      if (!this.materials.has(key)) {
+        const m = plastic(COLORS[color].hex, { trans: true, opacity: INSIDE });
+        m.userData.solid = false;
+        m.depthFunc = THREE.GreaterDepth;
+        m.stencilWrite = true; // turns the stencil test on; the ops below leave it untouched
+        m.stencilFunc = THREE.EqualStencilFunc;
+        m.stencilRef = 1;
+        this.materials.set(key, m);
+      }
+      const inside = new THREE.Mesh(mesh.geometry, def.glass ? [this.materials.get(key), NO_DRAW] : this.materials.get(key));
+      inside.renderOrder = 1;
+      const shell = new THREE.Mesh(mesh.geometry, def.glass ? [SHELL, NO_DRAW] : SHELL);
+      shell.renderOrder = -1;
+      mesh.add(inside, shell);
+    }
     this.scene.add(mesh);
     const brick = {
       id: this.nextId++, type, color, element: elementId(type, color), def, mesh, state: 'loose', clump: null, collider: null,

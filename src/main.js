@@ -57,7 +57,7 @@ async function start() {
   const size = () => [Math.round(window.innerWidth * pixelRatio), Math.round(window.innerHeight * pixelRatio)];
   const [pw, ph] = size();
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(pw, ph, {
-    type: THREE.HalfFloatType, samples: 4,
+    type: THREE.HalfFloatType, samples: 4, stencilBuffer: true, // stencil: see-through bricks (game.js)
   }));
   composer.addPass(new RenderPass(scene, camera));
   // Contact shading: the dark seams between bricks and under their edges.
