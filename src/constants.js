@@ -22,8 +22,12 @@ export const MAX_LEVEL = 360; // build height cap, in ticks
 export const DESK = { w: 150, d: 75, t: 4 };
 export const FLOOR_Y = -74;
 
-export const BRICK_TRAY = { x: 37, z: 4, w: 24, d: 28, h: 3 };
-export const SORT_TRAY = { x: -37, z: 4, w: 24, d: 28, h: 2.2, cols: 2, rows: 3 };
+// The unsorted bricks sit to the left of the mat; a row of six sorting bins
+// runs along its far edge. Each bin has a low front `lip`, and its floor slopes
+// up to the top of that lip over the last `ramp` centimetres. The slope is
+// shallower than any normal viewing angle, so nothing can hide behind the lip.
+export const BRICK_TRAY = { x: -37, z: 4, w: 24, d: 28, h: 3 };
+export const SORT_TRAY = { x: 0, z: -19.25, w: 72, d: 10.5, h: 2.2, cols: 6, rows: 1, lip: 1, ramp: 3.6 };
 
 export const HOVER_Y = 4.2; // carry height over the desk
 

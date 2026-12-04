@@ -291,16 +291,16 @@ export function buildBrickApartment() {
   fill(40, 64, 0, 3.2, -32, -20, C.black, { plates: true });
   fill(40, 64, 3.2, 14.4, -36, -32, C.black, { studs: 'none' });
   solid(52, 5, -28, 24, 10, 16);
-  fill(24, 36, 0, HP, -24, -20, C.chrome, { plates: true, studs: 'none' });
-  fill(20, 24, 0, HP, -24, -20, '#bfe9ff', { plates: true, studs: 'none', mat: 'glow', gain: 3 });
-  // Bowl of noodles.
-  fill(-24, -8, 0, HP, -36, -20, '#27414a', { plates: true, studs: 'none' });
-  fill(-24, -8, HP, 6.4, -36, -32, '#27414a');
-  fill(-24, -8, HP, 6.4, -24, -20, '#27414a');
-  fill(-24, -20, HP, 6.4, -32, -24, '#27414a');
-  fill(-12, -8, HP, 6.4, -32, -24, '#27414a');
-  fill(-20, -12, HP, 2 * HP, -32, -24, '#d9cfae', { plates: true, studs: 'all' });
-  solid(-16, 3.2, -28, 16, 6.4, 16);
+  fill(48, 60, 0, HP, -16, -12, C.chrome, { plates: true, studs: 'none' });
+  fill(44, 48, 0, HP, -16, -12, '#bfe9ff', { plates: true, studs: 'none', mat: 'glow', gain: 3 });
+  // Bowl of noodles, to the right of the mat.
+  fill(32, 48, 0, HP, -8, 8, '#27414a', { plates: true, studs: 'none' });
+  fill(32, 48, HP, 6.4, -8, -4, '#27414a');
+  fill(32, 48, HP, 6.4, 4, 8, '#27414a');
+  fill(32, 36, HP, 6.4, -4, 4, '#27414a');
+  fill(44, 48, HP, 6.4, -4, 4, '#27414a');
+  fill(36, 44, HP, 2 * HP, -4, 4, '#d9cfae', { plates: true, studs: 'all' });
+  solid(40, 3.2, 0, 16, 6.4, 16);
 
   // ================= the city opposite, in micro-scale =================
   br.at('city');

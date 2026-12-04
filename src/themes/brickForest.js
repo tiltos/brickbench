@@ -503,7 +503,7 @@ export function buildBrickForest() {
   });
   solid(64, 1.6, 12, 18, 3.2, 22);
   // Pine cones and a few fallen leaves on the boards.
-  for (const [x, z, tall] of [[-18, -30, true], [-10, -26, false], [-22, -22, false]]) {
+  for (const [x, z, tall] of [[-18, -30, true], [-10, -30, false], [-42, -22, false]]) {
     put(1, 1, 3, x, 0, z, C.cone, { studs: true, vary: 0.1 });
     if (tall) put(1, 1, 1, x, 3 * HP, z, '#4a3320', { studs: true });
     const h = tall ? 4 * HP : 3 * HP;

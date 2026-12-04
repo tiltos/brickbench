@@ -297,7 +297,7 @@ export function buildBrickCyberpunk() {
   }
   // CRT monitor, back left, turned towards the bench.
   const CRT = '#58f0c8';
-  xf(frame(-50, -24, 0.3), () => {
+  xf(frame(-56, -24, 0.3), () => {
     fill(-12, 12, 0, HP, -8, 8, C.beige, { plates: true, wide: true, studs: 'none' });
     fill(-16, 16, HP, 16 * HP, -12, 8, C.beige);
     for (const [xa, xb, ya, yb] of [[-16, 16, 1, 3], [-16, 16, 14, 16], [-16, -12, 3, 14], [12, 16, 3, 14]]) {
@@ -306,8 +306,8 @@ export function buildBrickCyberpunk() {
     terminal(6, 11, (i0, i1, j, gain) => fill(-12 + i0 * U, -12 + i1 * U, (13 - j) * HP, (14 - j) * HP, 8, 12,
       CRT, { plates: true, studs: 'none', mat: 'glow', gain }));
   });
-  solid(-50, 12.5, -24, 32, 25, 25);
-  // LED task lamp, back right: weighted base, two-part arm, light bar aimed at the baseplate.
+  solid(-56, 12.5, -24, 32, 25, 25);
+  // LED task lamp, back right: weighted base, two-part arm, light bar aimed at the mat.
   const lampBase = V(58, 0, -26), elbow = V(66, 30, -30), headPos = V(38, 38.4, -16), lampTarget = V(6, 0, 4);
   fill(52, 64, 0, HP, -32, -20, C.metal, { plates: true, wide: true });
   solid(lampBase.x, HP / 2, lampBase.z, 12, HP, 12);

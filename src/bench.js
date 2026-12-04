@@ -48,19 +48,34 @@ export function buildBench(scene) {
 
   const plyTex = woodTexture({ w: 1024, h: 512, base: '#d9bf95', dark: '150,110,70', seed: 19, contrast: 0.7 });
   const trayMat = new THREE.MeshStandardMaterial({ map: plyTex, roughness: 0.7 });
-  const tray = ({ x, z, w, d, h, cols = 1, rows = 1 }) => {
+  const tray = ({ x, z, w, d, h, cols = 1, rows = 1, ramp = 0, lip = h }) => {
     const t = 0.6, ft = 0.4;
     box(w, ft, d, trayMat, x, ft / 2, z);
     solid(x, ft / 2, z, w, ft, d);
     const walls = [
-      [x, z - d / 2 + t / 2, w, t], [x, z + d / 2 - t / 2, w, t],
+      [x, z - d / 2 + t / 2, w, t], [x, z + d / 2 - t / 2, w, t, lip],
       [x - w / 2 + t / 2, z, t, d - 2 * t], [x + w / 2 - t / 2, z, t, d - 2 * t],
     ];
     for (let i = 1; i < cols; i++) walls.push([x - w / 2 + (w * i) / cols, z, 0.4, d - 2 * t]);
     for (let j = 1; j < rows; j++) walls.push([x, z - d / 2 + (d * j) / rows, w - 2 * t, 0.4]);
-    for (const [wx, wz, ww, wd] of walls) {
-      box(ww, h, wd, trayMat, wx, h / 2, wz);
-      solid(wx, h / 2, wz, ww, h, wd);
+    for (const [wx, wz, ww, wd, wh = h] of walls) {
+      box(ww, wh, wd, trayMat, wx, wh / 2, wz);
+      solid(wx, wh / 2, wz, ww, wh, wd);
+    }
+    if (ramp) {
+      // The floor climbs to the top of the front lip, so bricks at the front
+      // lie on a slope facing the viewer instead of hiding behind the wall.
+      const zf = z + d / 2 - t, rise = lip - ft, len = Math.hypot(ramp, rise), a = Math.atan2(rise, ramp);
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(w - 2 * t, len), trayMat);
+      face.rotation.x = -(Math.PI / 2 + a);
+      face.position.set(x, ft + rise / 2, zf - ramp / 2);
+      face.receiveShadow = true;
+      scene.add(face);
+      const th = 0.4; // collider slab lying just under the slope
+      colliders.push({
+        x, y: ft + rise / 2 - (Math.cos(a) * th) / 2, z: zf - ramp / 2 + (Math.sin(a) * th) / 2,
+        hx: w / 2 - t, hy: th / 2, hz: len / 2, rx: -a,
+      });
     }
   };
   tray(BRICK_TRAY);

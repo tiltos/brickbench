@@ -911,7 +911,7 @@ export class Game {
       const h = this.held;
       loose(h.bricks, h.anchor.lp.clone().applyQuaternion(h.quat).negate().add(h.pos), h.quat);
     }
-    return { app: 'brickbench', version: 2, savedAt: new Date().toISOString(), bricks, clumps };
+    return { app: 'brickbench', version: 2, layout: 2, savedAt: new Date().toISOString(), bricks, clumps };
   }
 
   // Throws on files that aren't ours; individual bad bricks are skipped.
@@ -923,6 +923,12 @@ export class Game {
     const known = (e) => e && PARTS[e.t] && COLORS[e.c];
     // Version 1 files counted height in plates; the grid is now in quarter plates.
     const ys = (state.version || 1) < 2 ? 4 : 1;
+    // Before layout 2 the brick tray was on the right of the mat; carry loose
+    // bricks from there over to where it is now.
+    const moved = (p) => {
+      if ((state.layout || 1) < 2 && p.x > 24 && p.x < 50 && p.z > -11 && p.z < 19) p.x += BRICK_TRAY.x - 37;
+      return p;
+    };
     let budget = 3000;
     const valid = state.bricks.filter(known).slice(0, budget);
     budget -= valid.length;
@@ -949,7 +955,7 @@ export class Game {
       if (ok(e.p, 3) && ok(e.q, 4)) {
         const q = new THREE.Quaternion(...e.q);
         if (q.lengthSq() < 1e-6) q.identity();
-        this._single(b, new THREE.Vector3(...e.p), q.normalize());
+        this._single(b, moved(new THREE.Vector3(...e.p)), q.normalize());
       } else {
         toTray(b);
       }
@@ -971,7 +977,7 @@ export class Game {
           toTray(b);
         }
       }
-      for (const comp of this._components(members)) this._loose(comp, new THREE.Vector3(...c.p), q);
+      for (const comp of this._components(members)) this._loose(comp, moved(new THREE.Vector3(...c.p)), q);
     }
     this._dropDisconnected();
     this._refreshBuilt();

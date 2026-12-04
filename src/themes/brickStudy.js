@@ -207,13 +207,13 @@ export function buildBrickStudy() {
   // ---- book stack: white pages under a coloured cover, each a little askew ----
   let by = 0;
   for (const [x0, x1, z0, z1, col, rot] of [[-12, 12, -8, 8, '#23485c', 0.12], [-12, 8, -8, 8, '#b4532a', -0.08], [-8, 8, -8, 4, '#d8cfbd', 0.2]]) {
-    xf(frame(-12, -28, rot), () => {
+    xf(frame(42, -2, rot), () => {
       fill(x0, x1, by, by + HP, z0, z1, C.white, { plates: true, wide: true, studs: 'none' });
       fill(x0, x1, by + HP, by + 2 * HP, z0, z1, col, { plates: true, wide: true, studs: 'none' });
     });
     by += 2 * HP;
   }
-  solid(-12, by / 2, -28, 24, by, 16);
+  solid(42, by / 2, -2, 24, by, 16);
 
   // ---- sketch pad: a sheet of white plates with a dark binding strip ----
   xf(frame(62, 14, -0.22), () => {

@@ -89,7 +89,9 @@ async function start() {
   const world = new RAPIER.World({ x: 0, y: -520, z: 0 });
   world.timestep = 1 / 120;
   const addCollider = (c) => world.createCollider(
-    RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setFriction(0.7),
+    RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z)
+      .setRotation({ x: Math.sin((c.rx || 0) / 2), y: 0, z: 0, w: Math.cos((c.rx || 0) / 2) }) // rx: tilt about x
+      .setFriction(0.7),
   );
   bench.colliders.forEach(addCollider);
 
