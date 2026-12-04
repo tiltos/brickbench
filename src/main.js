@@ -58,6 +58,9 @@ async function start() {
   const [pw, ph] = size();
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(pw, ph, {
     type: THREE.HalfFloatType, samples: 4, stencilBuffer: true, // stencil: see-through bricks (game.js)
+    // Only the colour is read back by later passes. Resolving the multisampled
+    // depth and stencil after every pass costs far more than the frame itself.
+    resolveDepthBuffer: false, resolveStencilBuffer: false,
   }));
   composer.addPass(new RenderPass(scene, camera));
   // Contact shading: the dark seams between bricks and under their edges.
