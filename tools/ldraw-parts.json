@@ -1,0 +1,61 @@
+{
+  "tsIngot": {
+    "num": "96910"
+  },
+  "skArm": {
+    "num": "93609",
+    "roll": 1,
+    "ok": true
+  },
+  "xOct": {
+    "num": "75937",
+    "ok": true
+  },
+  "hgTurn2": {
+    "num": "3680c01"
+  },
+  "trMac3": {
+    "num": "79393"
+  },
+  "brInv2": {
+    "num": "99780"
+  },
+  "xLight": {
+    "num": "4081b",
+    "turn": 1,
+    "ok": true
+  },
+  "brInv1": {
+    "num": "36840"
+  },
+  "tsClip": {
+    "num": "15712"
+  },
+  "s30_1x1": {
+    "num": "54200"
+  },
+  "s18_2x1": {
+    "num": "61409"
+  },
+  "tsNotchL": {
+    "num": "5091"
+  },
+  "tsHandle": {
+    "num": "2432"
+  },
+  "pr1": {
+    "num": "6141"
+  },
+  "spear": {
+    "num": "24482"
+  },
+  "mac2": {
+    "num": "85080"
+  },
+  "mac3": {
+    "num": "5152"
+  },
+  "tsNotchR": {
+    "num": "5092"
+  }
+}

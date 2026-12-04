@@ -36,6 +36,16 @@ const yawQuat = (rot, out = new THREE.Quaternion()) => out.setFromAxisAngle(UP, 
 const mod4 = (n) => ((n % 4) + 4) % 4;
 // A pin or axle ('r') may share space with a hole ('h'); nothing else overlaps.
 const threads = (a, b) => (a === 'r' && b === 'h') || (a === 'h' && b === 'r');
+// A bar ('b') may also lie in the jaws of a clip or the bore of a bar hole ('c').
+const passes = (a, b) => threads(a, b) || (a === 'b' && b === 'c') || (a === 'c' && b === 'b');
+// A clip (or hole) holds a bar that runs the same way, straight through its centre.
+const grips = (c, r) => {
+  if (c.a !== r.a) return false;
+  for (let i = 0; i < 3; i++) {
+    if (i === c.a ? Math.abs(c.p[i] - r.p[i]) > r.len / 2 : c.p[i] !== r.p[i]) return false;
+  }
+  return true;
+};
 
 // Occupancy and connection points for one rigid set of bricks, in ticks (a
 // tenth of a stud, a quarter of a plate). Solid space is kept as boxes, indexed
@@ -46,6 +56,8 @@ class Grid {
     this.cols = new Map();
     this.studs = new Map();
     this.socks = new Map();
+    this.bars = [];  // { p: [x, y, z], a: axis, len, b }
+    this.clips = [];
   }
 
   add(b) {
@@ -59,6 +71,8 @@ class Grid {
     }
     for (const [x, y, z, d] of f.studs) this.studs.set(key4(X + x, Y + y, Z + z, d), b);
     for (const [x, y, z, d] of f.socks) this.socks.set(key4(X + x, Y + y, Z + z, d), b);
+    for (const [x, y, z, a, len] of f.bars) this.bars.push({ p: [X + x, Y + y, Z + z], a, len, b });
+    for (const [x, y, z, a, len] of f.clips) this.clips.push({ p: [X + x, Y + y, Z + z], a, len, b });
   }
 
   remove(b) {
@@ -80,6 +94,19 @@ class Grid {
       const k = key4(X + x, Y + y, Z + z, d);
       if (this.socks.get(k) === b) this.socks.delete(k);
     }
+    if (f.bars.length) this.bars = this.bars.filter((e) => e.b !== b);
+    if (f.clips.length) this.clips = this.clips.filter((e) => e.b !== b);
+  }
+
+  // The brick whose bar this clip would hold, or whose clip would hold this bar.
+  barIn(clip) {
+    const r = this.bars.find((e) => grips(clip, e));
+    return r ? r.b : null;
+  }
+
+  clipOn(bar) {
+    const c = this.clips.find((e) => grips(e, bar));
+    return c ? c.b : null;
   }
 
   // Calls fn(entry) for every box overlapping this one; stops when fn returns true.
@@ -96,7 +123,7 @@ class Grid {
   }
 
   blocked(x0, x1, y0, y1, z0, z1, t) {
-    return this._overlaps(x0, x1, y0, y1, z0, z1, (e) => !threads(t, e.t));
+    return this._overlaps(x0, x1, y0, y1, z0, z1, (e) => !passes(t, e.t));
   }
 
   // Calls fn for each brick that a rod or hole in this box is threaded with.
@@ -128,6 +155,12 @@ class Grid {
     }
     for (const [x0, x1, y0, y1, z0, z1, t] of f.boxes) {
       this.threaded(X + x0, X + x1, Y + y0, Y + y1, Z + z0, Z + z1, t, (o) => { if (o !== b) fn(o); });
+    }
+    for (const [x, y, z, a, len] of f.bars) {
+      for (const c of this.clips) if (c.b !== b && grips(c, { p: [X + x, Y + y, Z + z], a, len })) fn(c.b);
+    }
+    for (const [x, y, z, a, len] of f.clips) {
+      for (const r of this.bars) if (r.b !== b && grips({ p: [X + x, Y + y, Z + z], a, len }, r)) fn(r.b);
     }
   }
 }
@@ -404,6 +437,30 @@ export class Game {
     this.starterSet();
   }
 
+  // A bench with nothing on it.
+  empty() {
+    this.clearAll();
+    this._changed();
+  }
+
+  // A fresh bench holding the bricks in a parts list ([{ type, color, qty }]),
+  // laid out sorted in the tray. Returns how many bricks it made.
+  fromList(list) {
+    this.clearAll();
+    let n = 0;
+    for (const { type, color, qty } of list) {
+      if (!PARTS[type] || !COLORS[color]) continue;
+      for (let i = 0; i < qty && n < 3000; i++, n++) {
+        const b = this._create(type, color);
+        const big = Math.max(b.def.w, b.def.d) > 8; // would not fit in the tray
+        const pos = big ? new THREE.Vector3(-4 + Math.random() * 8, 6 + (n % 3) * 2, 26) : this._traySlot(n);
+        this._single(b, pos, big ? new THREE.Quaternion() : this._randomQuat());
+      }
+    }
+    if (this.sortTray() <= 0) this._changed(); // too many to lay out: they stay as a pile
+    return n;
+  }
+
   // Take every assembly apart and send its bricks back to the tray.
   clearBuild() {
     this._cancelHeld();
@@ -585,12 +642,23 @@ export class Game {
 
   // --------------------------------------------------------------- holding
 
-  // What comes away when a brick is picked: the brick plus everything that
-  // only it was holding up, or the whole of a loose assembly. `single` takes
-  // just the one brick.
+  // What comes away when a brick is picked: the whole assembly it is part of,
+  // on the mat or loose. A brick with nothing on its studs comes off on its
+  // own (with anything hanging from it), so a build can still be taken apart
+  // from the top. `single` takes just the one brick.
   _pickSet(brick, single) {
     if (brick.state === 'built') {
       if (single) return [brick];
+      const grid = this.built.grid, X = T(brick.gx), Z = T(brick.gz);
+      const covered = frame(brick.def, brick.rot).studs.some(([x, y, z, d]) => {
+        const o = grid.socks.get(key4(X + x, brick.gy + y, Z + z, d));
+        return o && o !== brick;
+      });
+      if (covered) {
+        const seen = new Set([brick]), queue = [brick];
+        while (queue.length) grid.neighbours(queue.pop(), (o) => { if (!seen.has(o)) { seen.add(o); queue.push(o); } });
+        return [...seen];
+      }
       const keep = this._anchored(brick);
       const out = [brick];
       for (const b of this.built.bricks) if (b !== brick && !keep.has(b)) out.push(b);
@@ -610,6 +678,7 @@ export class Game {
       this._dropDisconnected();
       this._refreshBuilt();
     } else {
+      if (this.onPick) this.onPick(brick.type);
       const clump = brick.clump;
       const t = clump.body.translation(), r = clump.body.rotation(), v = clump.body.linvel();
       quat.set(r.x, r.y, r.z, r.w);
@@ -671,7 +740,7 @@ export class Game {
     const k = MUL[rot][INV[h.a0]]; // the turn that takes the set from how it was picked up
     const A = h.anchor, fa0 = frame(A.def, h.a0), fa = frame(A.def, rot);
     const c0 = [2 * T(A.gx) + fa0.sx, 2 * A.gy + fa0.sy, 2 * T(A.gz) + fa0.sz];
-    const s = { members: [], boxes: [], studs: [], socks: [], minY: Infinity, maxY: -Infinity, sx: fa.sx, sy: fa.sy, sz: fa.sz, off: fa.off };
+    const s = { members: [], boxes: [], studs: [], socks: [], bars: [], clips: [], minY: Infinity, maxY: -Infinity, sx: fa.sx, sy: fa.sy, sz: fa.sz, off: fa.off };
     for (const m of h.bricks) {
       const f0 = frame(m.def, m.rot);
       const o = turn(k, 2 * T(m.gx) + f0.sx - c0[0], 2 * m.gy + f0.sy - c0[1], 2 * T(m.gz) + f0.sz - c0[2]);
@@ -685,6 +754,8 @@ export class Game {
       }
       for (const [x, y, z, d] of f.studs) s.studs.push([dx + x, dy + y, dz + z, d]);
       for (const [x, y, z, d] of f.socks) s.socks.push([dx + x, dy + y, dz + z, d]);
+      for (const [x, y, z, a, len] of f.bars) s.bars.push([dx + x, dy + y, dz + z, a, len]);
+      for (const [x, y, z, a, len] of f.clips) s.clips.push([dx + x, dy + y, dz + z, a, len]);
     }
     h.shapes[rot] = s;
     return s;
@@ -718,6 +789,44 @@ export class Game {
       if (g.threaded(x + x0, x + x1, y + y0, y + y1, z + z0, z + z1, t)) return true;
     }
     return false;
+  }
+
+  // Held by a clip closed on a bar, or a bar pushed into a clip or bar hole.
+  _barJoin(s, x, y, z) {
+    const g = this.built.grid;
+    for (const [dx, dy, dz, a, len] of s.clips) if (g.barIn({ p: [x + dx, y + dy, z + dz], a, len })) return true;
+    for (const [dx, dy, dz, a, len] of s.bars) if (g.clipOn({ p: [x + dx, y + dy, z + dz], a, len })) return true;
+    return false;
+  }
+
+  // Clipping on: a clip in hand goes onto a bar of the brick under the cursor
+  // at the point along it being pointed at; a bar in hand goes into a clip or
+  // hole, sliding through it the further along the cursor is. Both have to be
+  // turned to run the same way first (R, T, G).
+  _barSnap(s, target, hp) {
+    const f = frame(target.def, target.rot), o = [T(target.gx), target.gy, T(target.gz)];
+    const cands = [];
+    const offer = (theirs, mine, place) => {
+      for (const [x, y, z, a, len] of theirs) {
+        const p = [o[0] + x, o[1] + y, o[2] + z];
+        for (const m of mine) {
+          if (m[3] !== a) continue;
+          const at = p.slice();
+          at[a] += place(hp[a] - p[a], len, m[4]);
+          const dist = Math.hypot(hp[0] - at[0], hp[1] - at[1], hp[2] - at[2]);
+          if (dist <= 12) cands.push({ dist, pos: [at[0] - m[0], at[1] - m[1], at[2] - m[2]] });
+        }
+      }
+    };
+    const clamp = (v, lim) => Math.round(Math.max(-lim, Math.min(lim, v)));
+    offer(f.bars, s.clips, (along, bar, clip) => clamp(along, Math.max(0, (bar - clip) / 2)));
+    offer(f.clips, s.bars, (along, clip, bar) => clamp((along * bar) / 8, Math.max(0, (bar - clip) / 2)));
+    cands.sort((a, b) => a.dist - b.dist);
+    for (const c of cands) {
+      const [x, y, z] = c.pos;
+      if (this._fits(s, x, y, z) && this._barJoin(s, x, y, z)) return { x, y, z };
+    }
+    return null;
   }
 
   // Building sideways: studs that point out of the side of the brick under the
@@ -765,7 +874,7 @@ export class Game {
     const target = hit.object.userData.brick;
     if (target) {
       const hp = [(hit.point.x - ORIGIN.x) / TICK, (hit.point.y - ORIGIN.y) / TICK, (hit.point.z - ORIGIN.z) / TICK];
-      const snap = this._sideSnap(s, target, hp, n);
+      const snap = this._sideSnap(s, target, hp, n) || this._barSnap(s, target, hp);
       if (snap) return snap;
     }
     let side = false;
@@ -798,7 +907,7 @@ export class Game {
     } else {
       // Settle downward until studs bite or something is in the way.
       while (!this._studJoin(s, x, y, z) && this._fits(s, x, y - 1, z)) y--;
-      if (!this._studJoin(s, x, y, z) && !this._threadJoin(s, x, y, z)) return null;
+      if (!this._studJoin(s, x, y, z) && !this._threadJoin(s, x, y, z) && !this._barJoin(s, x, y, z)) return null;
     }
     return { x, y, z };
   }

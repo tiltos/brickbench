@@ -74,6 +74,56 @@ export function elementId(type, color) {
   return (made && c && made[c.rb]) || null;
 }
 
+// Reading a parts list: turns its rows into [{ type, color, qty }] for the
+// parts this bench has, and counts the pieces it has no shape for. Two layouts
+// are understood, told apart by their header row:
+//   Rebrickable   Part,Color,Quantity,Is Spare   (catalogue part number and colour id)
+//   Pick a Brick  elementId,quantity             (one id for a shape in a colour)
+const bare = (num) => String(num).trim().toLowerCase().replace(/(\d)[a-z]+\d*$/, '$1'); // 3070b -> 3070
+const BUILT_IN = new Set(['3679']); // turntable top: already part of the turntable (3680)
+export function readBrickList(text) {
+  const rows = String(text).split(/\r?\n/).map((l) => l.split(',').map((c) => c.trim().replace(/^"|"$/g, ''))).filter((r) => r.length > 1);
+  if (!rows.length) throw new Error('That file is empty');
+  const head = rows.shift().map((h) => h.toLowerCase().replace(/[^a-z]/g, ''));
+  const col = (...names) => head.findIndex((h) => names.includes(h));
+  const qtyAt = col('quantity', 'qty');
+  const elAt = col('elementid', 'element'), partAt = col('part', 'partnum'), colorAt = col('color', 'colour', 'colorid'), spareAt = col('isspare');
+  if (qtyAt < 0 || (elAt < 0 && (partAt < 0 || colorAt < 0))) {
+    throw new Error('Not a parts list: expected Part, Color, Quantity or elementId, quantity');
+  }
+  const typeOf = new Map(), colorOf = new Map(), ofElement = new Map();
+  for (const [type, num] of Object.entries(PART_NUMS)) {
+    typeOf.set(String(num).toLowerCase(), type);
+    if (!typeOf.has(bare(num))) typeOf.set(bare(num), type);
+  }
+  for (const [key, c] of Object.entries(COLORS)) colorOf.set(c.rb, key);
+  if (elAt >= 0) {
+    for (const [num, made] of Object.entries(ELEMENTS)) {
+      const type = typeOf.get(String(num).toLowerCase());
+      if (type) for (const [rb, el] of Object.entries(made)) if (colorOf.has(+rb)) ofElement.set(String(el), [type, colorOf.get(+rb)]);
+    }
+  }
+  const sum = new Map();
+  let total = 0, missing = 0;
+  for (const r of rows) {
+    const qty = Math.floor(Number(r[qtyAt]));
+    if (!(qty > 0) || (spareAt >= 0 && /^true$/i.test(r[spareAt] || ''))) continue;
+    if (elAt < 0 && BUILT_IN.has(r[partAt])) continue;
+    let hit = null;
+    if (elAt >= 0) hit = ofElement.get(r[elAt]);
+    else {
+      const p = r[partAt].toLowerCase(), type = typeOf.get(p) || typeOf.get(bare(p)), color = colorOf.get(Number(r[colorAt]));
+      if (type && color) hit = [type, color];
+    }
+    total += qty;
+    if (!hit) { missing += qty; continue; }
+    const k = hit.join('|');
+    sum.set(k, (sum.get(k) || 0) + qty);
+  }
+  const list = [...sum].map(([k, qty]) => { const [type, color] = k.split('|'); return { type, color, qty }; });
+  return { list, total, missing };
+}
+
 // Starter assortment tipped into the tray on a fresh bench.
 export const STARTER_SET = [
   ['b2x4', 20],

@@ -1,4 +1,4 @@
-import { COLORS, CLASSIC_COLORS, partNumber, elementId } from './constants.js';
+import { COLORS, CLASSIC_COLORS, partNumber, elementId, readBrickList } from './constants.js';
 import { PARTS, CATEGORIES } from './parts.js';
 import { partThumb } from './thumbs.js';
 import * as store from './storage.js';
@@ -61,6 +61,12 @@ export function initUI({ game, sfx, themes, mat }) {
     lastPart = type;
     recent = [type, ...recent.filter((id) => id !== type)].slice(0, 30);
     store.setPref('recent', recent);
+  };
+  // A loose brick picked up off the bench counts as used too.
+  game.onPick = (type) => {
+    if (type === recent[0]) return;
+    used(type);
+    if (group === 'recent' && !search.value) render();
   };
 
   // Click a part to tip one into the tray; drag it out to carry it straight
@@ -410,9 +416,33 @@ export function initUI({ game, sfx, themes, mat }) {
     }
   };
   $('btn-reset').onclick = async () => {
-    if (await confirmDlg('Start a new bench?', 'This clears everything and tips out a fresh starter set. Save or export first if you want to keep this one.', 'New bench')) {
-      game.reset();
-      currentName = '';
+    if (await confirmDlg('Start a new bench?', 'This clears everything on the bench. Save or export first if you want to keep it.', 'New bench')) {
+      $('dlg-new').showModal(); // nothing is cleared until one of its options is chosen
+    }
+  };
+  const fresh = (start, msg) => {
+    $('dlg-new').close();
+    const said = start();
+    currentName = '';
+    toast(said || msg);
+  };
+  $('new-empty').onclick = () => fresh(() => game.empty(), 'Empty bench');
+  $('new-random').onclick = () => fresh(() => game.reset(), 'New bench');
+  $('new-list').onclick = () => $('list-input').click();
+  $('list-input').onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const { list, total, missing } = readBrickList(await file.text());
+      if (!list.length) throw new Error(total ? 'None of the parts in that list are in the parts menu' : 'That list has no parts in it');
+      fresh(() => {
+        const n = game.fromList(list);
+        const left = total - n;
+        return `Added ${n} brick${n === 1 ? '' : 's'}` + (left ? `; ${left} not available here` : '');
+      });
+    } catch (err) {
+      toast(err.message);
     }
   };
 

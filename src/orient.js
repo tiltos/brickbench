@@ -48,6 +48,8 @@ const dirIndex = (v) => DIRS.findIndex((d) => d[0] === v[0] && d[1] === v[1] && 
 //   boxes       [x0, x1, y0, y1, z0, z1, type] solid space
 //   studs       [x, y, z, dir] centre of each stud's base
 //   socks       [x, y, z, dir] where a stud pointing `dir` would seat
+//   bars        [x, y, z, axis, length] centre of each bar, the axis it runs along (0 x, 1 y, 2 z)
+//   clips       [x, y, z, axis, length] centre of each clip or bar hole, and the way a bar lies in it
 //   off         where the mesh origin (centre of the part's underside) lands
 export function frame(def, o) {
   const cache = def.frames || (def.frames = []);
@@ -57,20 +59,25 @@ export function frame(def, o) {
   const lo = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])];
   const at = (x, y, z) => { const p = turn(o, x, y, z); return [p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]]; };
   const dir = (d) => dirIndex(turn(o, ...DIRS[d]));
+  const axis = (a) => turn(o, a === 0 ? 1 : 0, a === 1 ? 1 : 0, a === 2 ? 1 : 0).findIndex((v) => v !== 0);
+  const rods = (list) => (list || []).map(([x, y, z, a, len]) => [...at(x, y, z), axis(a), len]);
   const model = def.boxes || f0.cols.map(([i, j, y0, y1, t]) => [i * 10, i * 10 + 10, y0, y1, j * 10, j * 10 + 10, t]);
   const f = {
     sx: Math.abs(b[0] - a[0]), sy: Math.abs(b[1] - a[1]), sz: Math.abs(b[2] - a[2]),
-    // A pin lying on its side no longer threads through upright holes.
+    // A pin lying on its side no longer threads through upright holes. Bars
+    // ('b') and the clips that take them ('c') work whichever way up they are.
     boxes: model.map(([x0, x1, y0, y1, z0, z1, t]) => {
       const p = at(x0, y0, z0), q = at(x1, y1, z1);
       return [Math.min(p[0], q[0]), Math.max(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[1], q[1]),
-        Math.min(p[2], q[2]), Math.max(p[2], q[2]), o < 4 ? t : 's'];
+        Math.min(p[2], q[2]), Math.max(p[2], q[2]), o < 4 || t === 'b' || t === 'c' ? t : 's'];
     }),
     studs: [
       ...f0.studs.map(([i, j, y]) => [...at(i * 10 + 5, y, j * 10 + 5), dir(UP_DIR)]),
       ...(def.sideStuds || []).map(([x, y, z, d]) => [...at(x, y, z), dir(d)]),
     ],
     socks: f0.socks.map(([i, j, y]) => [...at(i * 10 + 5, y, j * 10 + 5), dir(UP_DIR)]),
+    bars: rods(def.bars),
+    clips: rods(def.clips),
     off: at(W / 2, 0, D / 2),
   };
   cache[o] = f;

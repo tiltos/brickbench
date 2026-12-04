@@ -1,5 +1,6 @@
 import { P, TICK } from './constants.js';
 import { ring, arc } from './partGeometry.js';
+import { SNAPS } from './snaps.js';
 
 // The part catalogue. Each part has a footprint of w × d studs and a height of
 // h plates, and is always built studs-up. On top of that box a part can say:
@@ -72,7 +73,7 @@ add('bricks', 'bCorner2', 'Brick corner 2 × 2', 'Corner 2×2', 2, 2, 3,
   (k) => k.py(ell(2, 1)), { mask: (i, j) => i < 1 || j < 1 });
 
 // ----------------------------------------------------------------- plates
-for (const [w, d] of [[1, 1], [1, 2], [1, 3], [1, 4], [1, 6], [1, 8], [1, 10], [1, 12],
+for (const [w, d] of [[1, 1], [1, 2], [1, 3], [1, 4], [1, 5], [1, 6], [1, 8], [1, 10], [1, 12],
   [2, 2], [2, 3], [2, 4], [2, 6], [2, 8], [2, 10], [2, 12], [2, 16], [3, 3],
   [4, 4], [4, 6], [4, 8], [4, 10], [4, 12], [6, 6], [6, 8], [6, 10], [6, 12], [6, 16], [8, 8], [8, 16]]) {
   add('plates', `p${w}x${d}`, `Plate ${w} × ${d}`, `${w}×${d}`, w, d, 1, (k) => k.shell(1, { hollow: w * d <= 64 }));
@@ -105,7 +106,7 @@ add('tilesRound', 'trQ1', 'Tile round 1 × 1 quarter', 'Quarter 1×1', 1, 1, 1, 
 add('tilesRound', 'trQ4', 'Tile round corner 4 × 4', 'Quarter 4×4', 4, 4, 1, (k) => k.py(quarter(4)),
   { studs: none, mask: (i, j) => Math.hypot(i + 0.5, j + 0.5) <= 3.7 });
 add('tilesRound', 'trMac2', 'Tile round corner 2 × 2 macaroni', 'Macaroni 2×2', 2, 2, 1, (k) => k.py(quarter(2, 1)),
-  { studs: none, mask: (i, j) => i + j > 0 });
+  { studs: none, socks: ringMask(2, 1), mask: (i, j) => i + j > 0 });
 add('tilesRound', 'trHalf1', 'Tile round 1 × 1 half circle extended', 'Half 1×1', 1, 1, 1,
   (k) => k.py([[0, 0], [1, 0], ...arc(0.5, 0.5, 0.5, 0.5, 0, 180, 10)]), { studs: none });
 add('tilesRound', 'trHalf2', 'Tile round 1 × 2 half circle', 'Half 1×2', 2, 1, 1,
@@ -129,13 +130,13 @@ const frustum = (k, w, d, h, base, inset) => k.poly([
 ], [[0, 1, 2, 3], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7],
   [4, 5, 9, 8], [5, 6, 10, 9], [6, 7, 11, 10], [7, 4, 8, 11], [8, 9, 10, 11]]);
 add('tilesSpecial', 'tsPyramid', 'Tile special 1 × 1 pyramid', 'Pyramid 1×1', 1, 1, 2, (k) => frustum(k, 1, 1, 2, 0.4, 0.46), { studs: none });
-add('tilesSpecial', 'tsIngot', 'Tile special 1 × 2 ingot', 'Ingot 1×2', 1, 2, 2, (k) => frustum(k, 1, 2, 2, 0.3, 0.22), { studs: none });
-add('tilesSpecial', 'tsHandle', 'Tile special 1 × 2 with handle', 'Handle 1×2', 1, 2, 3, (k) => {
+add('tilesSpecial', 'tsIngot', 'Tile special 1 × 2 ingot', 'Ingot 1×2', 1, 2, 1, (k) => frustum(k, 1, 2, 1, 0.12, 0.12), { studs: none });
+add('tilesSpecial', 'tsHandle', 'Tile special 1 × 2 with handle', 'Handle 1×2', 1, 2, 4, (k) => {
   k.shell(1);
-  k.rod([0.5, 1, 0.4], [0.5, 2.6, 0.4], 0.13);
-  k.rod([0.5, 1, 1.6], [0.5, 2.6, 1.6], 0.13);
-  k.rod([0.5, 2.6, 0.25], [0.5, 2.6, 1.75], 0.13);
-}, { studs: none });
+  k.rod([0.5, 1, 0.4], [0.5, 3.6, 0.4], 0.13);
+  k.rod([0.5, 1, 1.6], [0.5, 3.6, 1.6], 0.13);
+  k.rod([0.5, 3.6, 0.25], [0.5, 3.6, 1.75], 0.13);
+}, { studs: none, boxes: [[0, 10, 0, 4, 0, 20, 's'], [0, 4, 4, 16, 0, 2, 's'], [0, 4, 4, 16, 18, 20, 's'], [0, 4, 12, 16, 2, 18, 'b']] });
 
 // ----------------------------------------------------------- bricks sloped
 // Slopes fall away along +z. flat is how many stud rows stay level on top.
@@ -251,8 +252,10 @@ add('round', 'dome2', 'Brick round 2 × 2 dome top', 'Dome 2×2', 2, 2, 4, (k) =
 add('round', 'dome3', 'Brick round 3 × 3 dome top', 'Dome 3×3', 3, 3, 4,
   (k) => k.lathe(1.5, 1.5, [[0, 0], [1.5, 0], ...arc(0, 0.6, 1.5, 3.4, 0, 70, 8), [0, 4]], 10),
   { studs: [[1, 1]], socks: (i, j) => i === 1 || j === 1 });
+// The ring only reaches the two end studs; the far corner cell holds the bulge
+// of the curve and nothing to build on.
 add('round', 'mac2', 'Brick round corner 2 × 2 macaroni', 'Macaroni 2×2', 2, 2, 3, (k) => k.py(quarter(2, 1)),
-  { mask: (i, j) => i + j > 0 });
+  { studs: ringMask(2, 1), socks: ringMask(2, 1), mask: (i, j) => i + j > 0 });
 add('round', 'mac4', 'Brick round corner 4 × 4 macaroni', 'Macaroni 4×4', 4, 4, 3, (k) => k.py(quarter(4, 2)),
   { mask: ringMask(4, 2) });
 
@@ -485,9 +488,10 @@ add('containers', 'ctChest', 'Container treasure chest 2 × 4', 'Chest 2×4', 4,
 // ------------------------------------------------- hinges and turntables
 // Moulded in their straight, closed pose: they build like ordinary parts but
 // do not swing.
-add('hinges', 'hgTurn2', 'Turntable 2 × 2 plate', 'Turntable 2×2', 2, 2, 2, (k) => {
-  k.box(0, 2, 0, 0.8, 0, 2);
-  k.lathe(1, 1, [[0, 0.8], [0.95, 0.8], [0.95, 2], [0, 2]], 9);
+// Base and top together are one plate high.
+add('hinges', 'hgTurn2', 'Turntable 2 × 2 plate', 'Turntable 2×2', 2, 2, 1, (k) => {
+  k.box(0, 2, 0, 0.4, 0, 2);
+  k.lathe(1, 1, [[0, 0.4], [0.95, 0.4], [0.95, 1], [0, 1]], 9);
 });
 add('hinges', 'hgTurn4', 'Turntable 4 × 4', 'Turntable 4×4', 4, 4, 2, (k) => {
   k.box(0, 4, 0, 1, 0, 4);
@@ -619,6 +623,89 @@ add('tBushes', 'bush2', 'Technic bush 2L', 'Bush 2L', 1, 1, 5,
   (k) => k.lathe(0.5, 0.5, [[0.3, 0], [0.47, 0], [0.47, 0.55], [0.4, 0.55], [0.4, 4.45], [0.47, 4.45], [0.47, 5], [0.3, 5], [0.3, 0]], 7),
   { kind: 'hole' });
 
+// ------------------------------------------------------------ later additions
+// Appended so the parts above keep their places in the menu.
+add('plates', 'p2x14', 'Plate 2 × 14', '2×14', 2, 14, 1, (k) => k.shell(1, { hollow: true }));
+const roundPlate = (k) => k.lathe(0.5, 0.5, [[0, 0], [0.38, 0], [0.38, 0.35], [0.5, 0.35], [0.5, 1], [0, 1]], 7);
+add('plates', 'pr1', 'Plate round 1 × 1', 'Round 1×1', 1, 1, 1, roundPlate);
+add('plates', 'pr1o', 'Plate round 1 × 1 with open stud', 'Round 1×1 open', 1, 1, 1, roundPlate);
+add('plates', 'pr1bar', 'Plate round 1 × 1 with horizontal bar', 'Round 1×1 bar', 1, 1, 1, (k) => {
+  roundPlate(k);
+  k.rod([0.9, 0.5, 0.5], [2, 0.5, 0.5], 0.13);
+});
+const holeMask = (i, j) => { const m = Math.hypot(i - 2.5, j - 2.5); return m >= 1.2 && m <= 2.6; };
+add('plates', 'pr6h', 'Plate round 6 × 6 with hole', 'Round 6×6 hole', 6, 6, 1,
+  (k) => k.lathe(3, 3, [[1, 0], [3, 0], [3, 1], [1, 1], [1, 0]], 14), { studs: holeMask, socks: holeMask });
+
+// A 1 × 2 tile with a quarter-round bite out of one corner, to sit around a stud.
+const notch = [[0, 0], [1, 0], ...arc(1, 2, 0.5, 0.5, 270, 180, 8), [0, 2]];
+add('tilesSpecial', 'tsNotchL', 'Tile 1 × 2 with stud notch left', 'Notch 1×2 L', 1, 2, 1, (k) => k.py(mirror(notch, 1)), { studs: none });
+add('tilesSpecial', 'tsNotchR', 'Tile 1 × 2 with stud notch right', 'Notch 1×2 R', 1, 2, 1, (k) => k.py(notch), { studs: none });
+add('tilesSpecial', 'tsClip', 'Tile special 1 × 1 with clip', 'Clip 1×1', 1, 1, 2.25, (k) => {
+  k.shell(1);
+  for (const x of [0.16, 0.68]) k.box(x, x + 0.16, 1, 2.2, 0.24, 0.76, { bv: 0.012 });
+}, { studs: none, boxes: [[0, 10, 0, 4, 0, 10, 's'], [1, 9, 4, 9, 3, 7, 'c']] });
+add('tilesRound', 'trMac3', 'Tile round corner 3 × 3 macaroni', 'Macaroni 3×3', 3, 3, 1, (k) => k.py(quarter(3, 2)),
+  { studs: none, socks: ringMask(3, 2), mask: (i, j) => { const m = Math.hypot(i + 0.5, j + 0.5); return m >= 2 && m <= 3; } });
+add('round', 'mac3', 'Brick round corner 3 × 3 macaroni', 'Macaroni 3×3', 3, 3, 3, (k) => k.py(quarter(3, 2)),
+  { studs: ringMask(3, 2), socks: ringMask(3, 2), mask: (i, j) => { const m = Math.hypot(i + 0.5, j + 0.5); return m >= 2 && m <= 3; } });
+slope('s18_2x1', 'Slope 18° 2 × 1 × ⅔ with grille', '18° 2×1', 1, 2, 2, 0);
+
+add('special', 'x2s4', 'Brick special 1 × 2 × 1⅔ with 4 studs on 1 side', '1×2×1⅔ 4 studs', 1, 2, 5, (k) => {
+  k.shell();
+  for (const j of [0.5, 1.5]) for (const y of [1.25, 3.75]) k.sideStud(1, y, j, [1, 0]);
+}, { sideStuds: [[10, 5, 5, 0], [10, 15, 5, 0], [10, 5, 15, 0], [10, 15, 15, 0]] });
+// Inverted bracket: a plate with a thin wall rising from one edge, its studs
+// facing out. The wall stands just outside the plate's own footprint, so a
+// brick can still sit on the plate's studs beside it.
+for (const d of [1, 2]) {
+  const cells = Array.from({ length: d }, (_, j) => j);
+  add('special', `brInv${d}`, `Bracket 1 × ${d} – 1 × ${d} inverted`, `Bracket 1×${d} inv`, 1, d, 2.5, (k) => {
+    k.shell(1);
+    k.box(1, 1.2, 0, 2.5, 0, d);
+    for (const j of cells) k.sideStud(1.2, 1.25, j + 0.5, [1, 0]);
+  }, {
+    studs: cells.map((j) => [0, j, 4]),
+    sideStuds: cells.map((j) => [12, 5, j * 10 + 5, 0]),
+    boxes: [[0, 10, 0, 4, 0, d * 10, 's'], [10, 12, 0, 10, 0, d * 10, 's']],
+  });
+}
+add('special', 'xLight', 'Plate special 1 × 1 with clip light', 'Clip light', 1, 1, 1, (k) => {
+  k.shell(1);
+  k.rod([1, 1, 0.5], [1.28, 1, 0.5], 0.3, 14);
+}, { sideStuds: [[15, 3, 3, 5], [15, 3, 7, 4]], boxes: [[0, 10, 0, 4, 0, 10, 's'], [11, 19, 0, 7, 3, 7, 'c']] });
+add('special', 'xOct', 'Plate special 2 × 2 with octagonal bar frame', 'Bar frame 2×2', 2, 2, 1, (k) => {
+  k.shell(1);
+  const at = (a, r) => [1 + Math.cos(a) * r, 0.5, 1 + Math.sin(a) * r];
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) * Math.PI) / 4;
+    k.rod(at(a, 1.85), at(a + Math.PI / 4, 1.85), 0.13);
+    if (i % 2 === 0) k.rod(at((i * Math.PI) / 4, 0.95), at((i * Math.PI) / 4, 1.71), 0.13);
+  }
+});
+
+// Bars and minifigure pieces. A bar stands in a stud; there is no clip or
+// bar-in-hand connection, so the arm only ever lies loose.
+const BAR_COL = { hx: 0.17, hz: 0.17 };
+for (const n of [3, 4]) {
+  add('fences', `bar${n}`, `Bar ${n}L`, `Bar ${n}L`, 1, 1, n * 2.5,
+    (k) => k.rod([0.5, 0, 0.5], [0.5, n * 2.5, 0.5], 0.15),
+    { studs: none, col: BAR_COL, bars: [[5, n * 5, 5, 1, n * 10]], boxes: [[3, 7, 0, n * 10, 3, 7, 'b']] });
+}
+add('fences', 'spear', 'Weapon spear tip with fins', 'Spear tip', 1, 1, 7, (k) => {
+  k.rod([0.5, 0, 0.5], [0.5, 3, 0.5], 0.15);
+  k.lathe(0.5, 0.5, [[0, 3], [0.3, 3], [0.22, 4.6], [0, 7]], 7);
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    k.poly([[0.5, 2.6, 0.5], [0.5 + dx * 0.48, 2.6, 0.5 + dz * 0.48], [0.5, 4.4, 0.5]], [[0, 1, 2], [2, 1, 0]]);
+  }
+}, { studs: none, col: BAR_COL, boxes: [[3, 7, 0, 4, 3, 7, 'b'], [1, 9, 4, 28, 1, 9, 's']] });
+add('fences', 'skArm', 'Arm skeleton, bent with 2 clips', 'Skeleton arm', 1, 2, 1.25, (k) => {
+  k.rod([0.5, 0.6, 0.25], [0.5, 0.6, 1], 0.13);
+  k.rod([0.5, 0.6, 1], [0.78, 0.6, 1.75], 0.13);
+  k.box(0.3, 0.7, 0.15, 1.05, 0.05, 0.3, { bv: 0.012 });
+  k.box(0.6, 0.98, 0.15, 1.05, 1.68, 1.95, { bv: 0.012 });
+}, { studs: none, socks: none, boxes: [[0, 10, 0, 5, 0, 20, 'c']] });
+
 // --------------------------------------------------------------- finishing
 const ROT = [
   (i, j) => [i, j],
@@ -644,6 +731,11 @@ for (const def of Object.values(PARTS)) {
   const studs = pick(def.studs, def.H, !def.kind);
   const socks = pick(def.socks, 0, def.kind !== 'rod');
   def.studList = studs;
+  // Bars, and the clips and holes that take them: the recipe's own, else what
+  // the converter read for the part (src/snaps.js).
+  const snap = SNAPS[def.id] || {};
+  def.bars = def.bars || snap.bars || [];
+  def.clips = def.clips || snap.clips || [];
   def.r = ROT.map((f, rot) => ({
     fw: rot % 2 ? d : w,
     fd: rot % 2 ? w : d,

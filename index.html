@@ -41,7 +41,7 @@
       <span class="sep"></span>
       <button id="btn-sort" title="Lay the loose bricks in the tray out in order: by kind, size and colour">Sort tray</button>
       <button id="btn-clear" title="Take the build apart and return its bricks to the tray">Break down</button>
-      <button id="btn-reset" title="Start over with a fresh tray of bricks">New bench</button>
+      <button id="btn-reset" title="Start over: empty, a random selection, or the bricks in a parts list">New bench</button>
       <span class="sep"></span>
       <button id="btn-sound" class="icon" title="Toggle sound" aria-pressed="true">♪</button>
       <button id="btn-palette" class="icon" title="Show or hide the parts (B)" aria-pressed="true">▦</button>
@@ -55,7 +55,7 @@
         <button id="help-hide" class="icon mini" title="Hide the controls (H)" aria-label="Hide the controls">×</button>
       </div>
       <dl>
-        <dt>Click a brick</dt><dd>Pick it up with everything built on it — click again to put it down</dd>
+        <dt>Click a brick</dt><dd>Pick up the whole assembly it belongs to — click again to put it down. A brick with nothing on top comes off by itself</dd>
         <dt><kbd>Shift</kbd>-click a brick</dt><dd>Take just that one brick</dd>
         <dt>Drag a brick</dt><dd>Carry and drop in one motion</dd>
         <dt><kbd>R</kbd> / <kbd>Q</kbd></dt><dd>Turn what you're holding</dd>
@@ -69,7 +69,7 @@
         <dt>Scroll</dt><dd>Zoom</dd>
         <dt><kbd>Shift</kbd>-drag / middle-drag</dt><dd>Slide the view</dd>
       </dl>
-      <p>A glowing ghost shows where a brick will click on. Anywhere else, it drops loose and stays assembled. Pins and axles push down into Technic beam holes.</p>
+      <p>A glowing ghost shows where a brick will click on. Anywhere else, it drops loose and stays assembled. Pins and axles push down into Technic beam holes. Bars snap into clips and bar holes, and clips onto bars and handles: turn them to run the same way first.</p>
     </aside>
 
     <section id="palette" class="panel palette">
@@ -117,6 +117,19 @@
         <button id="confirm-no">Cancel</button>
         <button id="confirm-yes" class="primary"></button>
       </div>
+    </dialog>
+
+    <dialog id="dlg-new" class="dialog small">
+      <form method="dialog" class="dlg-head">
+        <h2>New bench</h2>
+        <button class="icon" aria-label="Close">×</button>
+      </form>
+      <div class="menu">
+        <button id="new-empty"><b>Empty Bench</b><span>Nothing in the tray. Add bricks from the parts menu.</span></button>
+        <button id="new-random"><b>Random Selection</b><span>A starter assortment tipped into the tray.</span></button>
+        <button id="new-list"><b>Import Brick List (.csv)</b><span>A Rebrickable or LEGO Pick a Brick parts list. Rebrickable lists match the most parts.</span></button>
+      </div>
+      <input id="list-input" type="file" accept=".csv,text/csv" hidden />
     </dialog>
 
     <script type="module" src="/src/main.js"></script>

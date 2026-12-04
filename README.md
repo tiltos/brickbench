@@ -78,6 +78,29 @@ Colours, part numbers and element IDs come from [Rebrickable](https://rebrickabl
 node tools/build-catalog.cjs path/to/that/folder
 ```
 
+## Part meshes
+
+Most parts are modelled in code (`src/parts.js`). Where a shape looks off, it can be swapped for the real mesh from the [LDraw parts library](https://www.ldraw.org), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Download `complete.zip` from the library, unzip it into `tools/ldraw-complete` (git ignores it), then give the tool a part number or part id:
+
+```sh
+npm run ldraw -- 99563              # convert a part, by number or by id (tsIngot)
+npm run ldraw -- 99563 --turn 1     # it came out facing the wrong way: try 1, 2 or 3
+npm run ldraw -- 99563 --num 96910  # use a different LDraw file
+npm run ldraw -- 93609 --roll 1     # LDraw has it standing up: lay it over (--tip is the other way)
+npm run ldraw -- 4081b --ok         # it really does reach past its footprint: stop flagging it
+npm run ldraw -- --remove 99563     # back to the hand-built shape
+npm run ldraw -- --list             # what is converted
+npm run ldraw                       # rebuild them all and list anything to check
+```
+
+Reload the page to see it. The meshes are baked into `src/ldraw.js` and the choices kept in `tools/ldraw-parts.json`; commit both.
+
+Only the look changes: the part's size, studs and collisions still come from its recipe in `src/parts.js`. A part with studs is lined up by laying the mesh's studs over the recipe's, so it lands in the right place facing the right way. The tool prints a `check:` line when the two disagree. If the real part simply overhangs (a clip, a bar frame), add `--ok`. If the stud counts or the height differ, the recipe is wrong and needs correcting.
+
+### Bars and clips
+
+LDraw files hold shapes only. Where a part has a bar, a clip, or a hole a bar fits comes from the [LDCad shadow library](https://github.com/RolandMelkert/LDCadShadowLibrary) by Roland Melkert and contributors, licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Clone it into `tools/ldraw-shadow` (git ignores it) and `npm run ldraw` also writes `src/snaps.js`, the bar and clip points of every converted part. That file is derived from the shadow library and carries the same licence.
+
 ## Notes
 
 Brickbench is a hobby project. It is not affiliated with, endorsed by or sponsored by the LEGO Group or Rebrickable.

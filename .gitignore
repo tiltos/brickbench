@@ -1,3 +1,6 @@
 node_modules
 dist
 .omc
+tools/ldraw-complete*
+.ldraw-path
+tools/ldraw-shadow

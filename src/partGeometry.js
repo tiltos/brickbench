@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { P, PH, TICK, STUD_R, STUD_H } from './constants.js';
 import { Builder, sweep, cap, bevel, addStud, addShell } from './brickGeometry.js';
+import { LDRAW } from './ldraw.js';
 
 const GAP = 0.008;
 
@@ -209,6 +210,20 @@ export function arc(cu, cv, ru, rv, a0, a1, n = 10) {
   return out;
 }
 
+// A mesh converted from the LDraw library (tools/build-ldraw.cjs), drawn in a
+// hair at the sides for the usual clearance.
+function ldraw(b, def, m) {
+  const sx = 1 - (2 * GAP) / (def.w * P), sz = 1 - (2 * GAP) / (def.d * P), seen = new Map();
+  for (let i = 0; i < m.t.length; i += 2) {
+    const k = m.t[i] + '|' + m.t[i + 1];
+    if (!seen.has(k)) {
+      const p = m.t[i] * 3, n = m.t[i + 1] * 3;
+      seen.set(k, b.vert([m.p[p] * sx, m.p[p + 1], m.p[p + 2] * sz], [m.n[n], m.n[n + 1], m.n[n + 2]]));
+    }
+    b.idx.push(seen.get(k));
+  }
+}
+
 const cache = new Map();
 export function getPartGeometry(def) {
   if (!cache.has(def.id)) {
@@ -217,7 +232,9 @@ export function getPartGeometry(def) {
     for (const [i, j, y] of def.studList) {
       addStud(b, (i + 0.5 - def.w / 2) * P, (j + 0.5 - def.d / 2) * P, y * TICK, seg);
     }
-    def.build(kit(b, def), def);
+    // A converted mesh, where there is one, stands in for the hand-built shape.
+    if (LDRAW[def.id] && !def.glass) ldraw(b, def, LDRAW[def.id]);
+    else def.build(kit(b, def), def);
     cache.set(def.id, b.build());
   }
   return cache.get(def.id);
