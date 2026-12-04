@@ -771,6 +771,10 @@ for (const [id, s] of globalThis.BRICKBENCH_RECIPES ? [] : Object.entries(SNAPS)
 
 // The tall end of the 3 × 1 curved slope stands a plate clear of what it sits on.
 PARTS.c3x1.boxes = [[0, 10, 4, 12, 0, 10, 's'], [0, 10, 0, 12, 10, 30, 's']];
+// The thin end of a notch tile is half a cell, cut on the diagonal around the
+// stud it sits beside, so two of the same hand share that cell end to end.
+PARTS.tsNotchL.boxes = [[0, 10, 0, 4, 10, 20, 's'], [8, 10, 0, 4, 2, 10, 's'], [6, 8, 0, 4, 4, 10, 's'], [4, 6, 0, 4, 6, 10, 's'], [2, 4, 0, 4, 8, 10, 's']];
+PARTS.tsNotchR.boxes = PARTS.tsNotchL.boxes.map(([x0, x1, ...r]) => [10 - x1, 10 - x0, ...r]);
 // The bar of the round plate with bar hangs out past its footprint.
 PARTS.pr1bar.boxes = [[0, 10, 0, 4, 0, 10, 's'], [13, 21, 1, 5, 3, 7, 'b']];
 
