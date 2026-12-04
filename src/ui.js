@@ -400,6 +400,10 @@ export function initUI({ game, sfx, themes, mat }) {
   };
 
   // ---------- bench actions ----------
+  $('btn-sort').onclick = () => {
+    const n = game.sortTray();
+    toast(n > 0 ? `Sorted ${n} brick${n === 1 ? '' : 's'}` : n ? 'Too many different parts to lay out in the tray' : 'No loose bricks in the tray');
+  };
   $('btn-clear').onclick = async () => {
     if (await confirmDlg('Break down the build?', 'Every brick built on the mat goes back in the tray.', 'Break down')) {
       game.clearBuild();

@@ -3,7 +3,7 @@ import {
   P, PH, TICK, onGrid, BASE_ORIGIN, BASE_TOP, MAX_LEVEL, HOVER_Y, BRICK_TRAY,
   COLORS, STARTER_SET, STARTER_COLORS, elementId,
 } from './constants.js';
-import { PARTS } from './parts.js';
+import { PARTS, CATEGORIES } from './parts.js';
 import { getPartGeometry } from './partGeometry.js';
 import { plastic, settle } from './plastic.js';
 
@@ -400,6 +400,79 @@ export class Game {
     });
     this._refreshBuilt();
     this._changed();
+  }
+
+  // Lay the loose bricks in the tray out in rows: by kind, then size, then
+  // colour. Identical parts are piled up, only as high as it takes for
+  // everything to fit. Returns how many were sorted, or -1 if they cannot fit.
+  sortTray() {
+    this._cancelHeld();
+    this._setHover(null);
+    const T = BRICK_TRAY, edge = 0.6 + 0.35, floor = 0.4;
+    const x0 = T.x - T.w / 2 + edge, x1 = T.x + T.w / 2 - edge;
+    const z0 = T.z - T.d / 2 + edge, z1 = T.z + T.d / 2 - edge;
+    const list = [];
+    for (const c of this.clumps) {
+      if (c.bricks.size !== 1) continue;
+      const [b] = c.bricks, p = b.mesh.position;
+      const fits = Math.max(b.def.w, b.def.d) * P <= z1 - z0 && Math.min(b.def.w, b.def.d) * P <= x1 - x0;
+      if (fits && Math.abs(p.x - T.x) < T.w / 2 && Math.abs(p.z - T.z) < T.d / 2) list.push(b);
+    }
+    if (!list.length) return 0;
+
+    const kind = (def) => CATEGORIES.findIndex((c) => c.id === def.cat);
+    const tones = new Map();
+    const tone = (color) => {
+      if (!tones.has(color)) {
+        const { h, s, l } = new THREE.Color(COLORS[color].hex).getHSL({});
+        tones.set(color, s < 0.12 ? 2 + l : h + (1 - l) * 0.001); // hues first, then the greys, dark to light
+      }
+      return tones.get(color);
+    };
+    list.sort((a, b) => kind(a.def) - kind(b.def)
+      || a.def.w * a.def.d - b.def.w * b.def.d
+      || a.def.H - b.def.H
+      || (a.type < b.type ? -1 : a.type > b.type ? 1 : 0)
+      || tone(a.color) - tone(b.color));
+    const groups = [];
+    for (const b of list) {
+      const g = groups[groups.length - 1];
+      if (g && g[0].type === b.type) g.push(b); else groups.push([b]);
+    }
+
+    // Shelf packing, far edge to near; `cap` is how tall a pile may get.
+    const pack = (cap) => {
+      const out = [];
+      let x = x0, z = z0, row = 0;
+      for (const g of groups) {
+        const def = g[0].def, h = def.H * TICK, turn = def.w > def.d;
+        const fw = Math.min(def.w, def.d) * P, fd = Math.max(def.w, def.d) * P;
+        const per = def.kind === 'rod' ? 1 : Math.max(1, Math.floor(cap / h + 1e-6));
+        for (let i = 0; i < g.length; i += per) {
+          if (x + fw > x1 + 1e-6) { x = x0; z += row + 0.2; row = 0; }
+          if (z + fd > z1 + 1e-6) return null;
+          for (let k = 0; k < per && i + k < g.length; k++) out.push([g[i + k], x + fw / 2, floor + 0.01 + k * h, z + fd / 2, turn]);
+          x += fw + 0.12;
+          row = Math.max(row, fd);
+        }
+        x += 0.3;
+      }
+      return out;
+    };
+    let placed = null;
+    for (const cap of [0, 1, 2, 3, 4.5, 6, 9, 14, 20, 40]) if ((placed = pack(cap))) break;
+    if (!placed) return -1;
+
+    const still = { x: 0, y: 0, z: 0 };
+    for (const [b, x, y, z, turn] of placed) {
+      this._dissolve(b.clump);
+      const c = this._single(b, new THREE.Vector3(x, y, z), yawQuat(turn ? 1 : 0, new THREE.Quaternion()));
+      c.body.setLinvel(still, false);
+      c.body.setAngvel(still, false);
+      c.body.sleep();
+    }
+    this._changed();
+    return placed.length;
   }
 
   // ------------------------------------------------------------------ grid
