@@ -719,6 +719,11 @@ add('special', 'xOct', 'Plate special 2 × 2 with octagonal bar frame', 'Bar fra
     k.rod(at(a, 1.85), at(a + Math.PI / 4, 1.85), 0.13);
     if (i % 2 === 0) k.rod(at((i * Math.PI) / 4, 0.95), at((i * Math.PI) / 4, 1.71), 0.13);
   }
+}, {
+  // The four bars that run square to the plate take a clip. The four across
+  // the corners would need a clip turned 45°, which the bench cannot place.
+  bars: [[25, 3, 10, 2, 12], [-5, 3, 10, 2, 12], [10, 3, 25, 0, 12], [10, 3, -5, 0, 12]],
+  boxes: [[0, 20, 0, 4, 0, 20, 's'], [23, 27, 1, 5, 4, 16, 'b'], [-7, -3, 1, 5, 4, 16, 'b'], [4, 16, 1, 5, 23, 27, 'b'], [4, 16, 1, 5, -7, -3, 'b']],
 });
 
 // Bars and minifigure pieces. A bar stands in a stud; there is no clip or
@@ -750,6 +755,9 @@ const ROT = [
   (i, j, w, d) => [w - 1 - i, d - 1 - j],
   (i, j, w, d) => [d - 1 - j, i],
 ];
+
+// Round 1 × 1 parts also press in between four studs.
+for (const id of ['pr1', 'pr1o', 'r1', 'cone1', 'tr1']) PARTS[id].nest = true;
 
 for (const def of Object.values(PARTS)) {
   const { w, d } = def;

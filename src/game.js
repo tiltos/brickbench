@@ -26,6 +26,8 @@ const eachCell = (x0, x1, z0, z1, fn) => {
 };
 // A socket at this spot (in ticks) is over one of the mat's own grid points.
 const onMat = (x, z) => (((x - 5) % 10) + 10) % 10 === 0 && (((z - 5) % 10) + 10) % 10 === 0 && onGrid((x - 5) / 10, (z - 5) / 10);
+// The four studs a round 1 × 1 sits between when it is pressed in off the grid.
+const AROUND = [[-5, -5], [5, -5], [-5, 5], [5, 5]];
 const RIGID = /^t[A-Z]|hinges|baseplates/; // parts that have to stay dead square
 const JQ = new THREE.Quaternion(), JE = new THREE.Euler(), V1 = new THREE.Vector3();
 // Depth-only pass for see-through bricks, drawn after everything opaque.
@@ -59,6 +61,7 @@ class Grid {
     this.cols = new Map();
     this.studs = new Map();
     this.socks = new Map();
+    this.nests = new Map(); // the underside of each round 1 × 1, which also holds between four studs
     this.bars = [];  // { p: [x, y, z], a: axis, len, b }
     this.clips = [];
   }
@@ -74,6 +77,7 @@ class Grid {
     }
     for (const [x, y, z, d] of f.studs) this.studs.set(key4(X + x, Y + y, Z + z, d), b);
     for (const [x, y, z, d] of f.socks) this.socks.set(key4(X + x, Y + y, Z + z, d), b);
+    if (b.def.nest && b.rot < 4) for (const [x, y, z, d] of f.socks) this.nests.set(key4(X + x, Y + y, Z + z, d), b);
     for (const [x, y, z, a, len] of f.bars) this.bars.push({ p: [X + x, Y + y, Z + z], a, len, b });
     for (const [x, y, z, a, len] of f.clips) this.clips.push({ p: [X + x, Y + y, Z + z], a, len, b });
   }
@@ -96,6 +100,7 @@ class Grid {
     for (const [x, y, z, d] of f.socks) {
       const k = key4(X + x, Y + y, Z + z, d);
       if (this.socks.get(k) === b) this.socks.delete(k);
+      if (this.nests.get(k) === b) this.nests.delete(k);
     }
     if (f.bars.length) this.bars = this.bars.filter((e) => e.b !== b);
     if (f.clips.length) this.clips = this.clips.filter((e) => e.b !== b);
@@ -148,13 +153,18 @@ class Grid {
 
   neighbours(b, fn) {
     const f = frame(b.def, b.rot), X = T(b.gx), Y = b.gy, Z = T(b.gz);
+    const nest = b.def.nest && b.rot < 4;
     for (const [x, y, z, d] of f.studs) {
       const o = this.socks.get(key4(X + x, Y + y, Z + z, d));
       if (o && o !== b) fn(o);
+      if (d === UP_DIR && this.nests.size) {
+        for (const [ax, az] of AROUND) { const n = this.nests.get(key4(X + x + ax, Y + y, Z + z + az, d)); if (n && n !== b) fn(n); }
+      }
     }
     for (const [x, y, z, d] of f.socks) {
       const o = this.studs.get(key4(X + x, Y + y, Z + z, d));
       if (o && o !== b) fn(o);
+      if (nest) for (const [ax, az] of AROUND) { const n = this.studs.get(key4(X + x + ax, Y + y, Z + z + az, d)); if (n && n !== b) fn(n); }
     }
     for (const [x0, x1, y0, y1, z0, z1, t] of f.boxes) {
       this.threaded(X + x0, X + x1, Y + y0, Y + y1, Z + z0, Z + z1, t, (o) => { if (o !== b) fn(o); });
@@ -599,6 +609,7 @@ export class Game {
     }
     for (const [x, y, z, d] of frame(b.def, b.rot).socks) {
       if (d === UP_DIR && b.gy + y === 0 && onMat(X + x, Z + z)) return true;
+      if (b.def.nest && b.rot < 4 && b.gy + y === 0 && AROUND.every(([ax, az]) => onMat(X + x + ax, Z + z + az))) return true;
     }
     return false;
   }
@@ -750,7 +761,7 @@ export class Game {
     const k = MUL[rot][INV[h.a0]]; // the turn that takes the set from how it was picked up
     const A = h.anchor, fa0 = frame(A.def, h.a0), fa = frame(A.def, rot);
     const c0 = [2 * T(A.gx) + fa0.sx, 2 * A.gy + fa0.sy, 2 * T(A.gz) + fa0.sz];
-    const s = { members: [], boxes: [], studs: [], socks: [], bars: [], clips: [], minY: Infinity, maxY: -Infinity, sx: fa.sx, sy: fa.sy, sz: fa.sz, off: fa.off };
+    const s = { members: [], boxes: [], studs: [], socks: [], nests: [], bars: [], clips: [], minY: Infinity, maxY: -Infinity, sx: fa.sx, sy: fa.sy, sz: fa.sz, off: fa.off };
     for (const m of h.bricks) {
       const f0 = frame(m.def, m.rot);
       const o = turn(k, 2 * T(m.gx) + f0.sx - c0[0], 2 * m.gy + f0.sy - c0[1], 2 * T(m.gz) + f0.sz - c0[2]);
@@ -764,6 +775,7 @@ export class Game {
       }
       for (const [x, y, z, d] of f.studs) s.studs.push([dx + x, dy + y, dz + z, d]);
       for (const [x, y, z, d] of f.socks) s.socks.push([dx + x, dy + y, dz + z, d]);
+      if (m.def.nest && mrot < 4) for (const [x, y, z] of f.socks) s.nests.push([dx + x, dy + y, dz + z]);
       for (const [x, y, z, a, len] of f.bars) s.bars.push([dx + x, dy + y, dz + z, a, len]);
       for (const [x, y, z, a, len] of f.clips) s.clips.push([dx + x, dy + y, dz + z, a, len]);
     }
@@ -790,6 +802,13 @@ export class Game {
     }
     for (const [dx, dy, dz, d] of s.studs) if (g.socks.has(key4(x + dx, y + dy, z + dz, d))) return true;
     return false;
+  }
+
+  // A round 1 × 1 pressed in between four studs (or four of the mat's).
+  _nestJoin(s, x, y, z) {
+    const g = this.built.grid;
+    return s.nests.some(([dx, dy, dz]) => AROUND.every(([ax, az]) => (y + dy === 0 && onMat(x + dx + ax, z + dz + az))
+      || g.studs.has(key4(x + dx + ax, y + dy, z + dz + az, UP_DIR))));
   }
 
   // Tipped over and stood on the mat: nothing clicks in, but it stays where it
@@ -931,8 +950,22 @@ export class Game {
       if (n.z > 0.5) gz = Math.floor(lz);
       else if (n.z < -0.5) gz = Math.ceil(Math.floor(lz) - fd + 1);
     }
+    const y0 = (target ? Math.max(0, Math.floor((py - BASE_TOP) / TICK + 0.05)) : 0) - s.minY;
+    if (s.nests.length && !side) {
+      // Pointing nearer the gap between four studs than the top of one: try pressing it in there.
+      const hx = Math.round(lx - fw / 2 - 0.5) + 0.5, hz = Math.round(lz - fd / 2 - 0.5) + 0.5;
+      if (Math.hypot(lx - fw / 2 - hx, lz - fd / 2 - hz) < Math.hypot(lx - fw / 2 - gx, lz - fd / 2 - gz)) {
+        const nx = hx * 10, nz = hz * 10;
+        let ny = y0;
+        while (ny <= MAX_LEVEL && !this._fits(s, nx, ny, nz)) ny++;
+        if (ny <= MAX_LEVEL) {
+          while (!this._nestJoin(s, nx, ny, nz) && this._fits(s, nx, ny - 1, nz)) ny--;
+          if (this._nestJoin(s, nx, ny, nz)) return { x: nx, y: ny, z: nz };
+        }
+      }
+    }
     const x = gx * 10, z = gz * 10;
-    let y = (target ? Math.max(0, Math.floor((py - BASE_TOP) / TICK + 0.05)) : 0) - s.minY;
+    let y = y0;
     while (!this._fits(s, x, y, z)) {
       if (++y > MAX_LEVEL) return null;
     }
