@@ -23,15 +23,15 @@
 //                    (which git ignores). Remembered in .ldraw-path.
 //
 // The app picks a converted mesh up by part id (getPartGeometry in
-// src/partGeometry.js). Only the look changes: the recipe in src/parts.js stays
-// as the fallback and still supplies the size, studs and collision boxes.
+// src/partGeometry.js). The recipe in src/parts.js stays as the fallback and
+// still supplies the size and collision boxes.
 //
-// Bars and clips: LDraw files hold shapes only. Where a bar, a clip or a hole
-// a bar fits is, comes from the LDCad shadow library
+// Connections: converting a part also writes how it joins to others to
+// src/snaps.js, which src/parts.js uses in place of the recipe's own. Its
+// studs are read from the LDraw file. LDraw files hold shapes only, so its
+// sockets, bars, clips and bar holes come from the LDCad shadow library
 // (https://github.com/RolandMelkert/LDCadShadowLibrary, CC BY-SA 4.0), cloned
-// into tools/ldraw-shadow. What it says about each converted part is written
-// to src/snaps.js, which src/parts.js reads. Without the folder that file is
-// left alone.
+// into tools/ldraw-shadow. Without the folder that file is left alone.
 //
 // Lining a mesh up with its recipe: where the part has studs on top, the
 // mesh's studs are laid over the recipe's, which fixes its place and its
@@ -186,6 +186,12 @@ function snaps(name, m, out, depth = 0) {
       } else if (kind === 'SNAP_CYL') {
         // secs is a run of shape, radius, length triples; the stretch of radius 4 is the bar.
         const secs = (prop.secs || '').split(/\s+/);
+        // A stud-sized opening (radius 6) is a socket: where it opens, and which way it runs in.
+        if (/^f/i.test(prop.gender || '') && +secs[1] === 6 && !/true/i.test(prop.center || '')) {
+          const a = [at[4], at[7], at[10]], l = Math.hypot(...a) || 1;
+          out.push({ kind: 'sock', c: apply(at, [0, 0, 0]), a: a.map((v) => -v / l), len: 0 });
+          continue;
+        }
         let seen = false;
         for (let i = 0; i + 2 < secs.length; i += 3) {
           const r = +secs[i + 1], len = +secs[i + 2];
@@ -287,9 +293,10 @@ function bake(def, entry, dry) {
     tris.push(...p.tris);
   }
 
-  // Bars and clips, carried through the same moves and written the way the
-  // recipe counts: [x, y, z, axis, length] in ticks from the part's low corner.
-  const joints = { bars: [], clips: [] };
+  // Sockets, bars and clips, carried through the same moves and written the
+  // way the recipe counts: sockets as [i, j, ticks up] by stud cell, bars and
+  // clips as [x, y, z, axis, length] in ticks from the part's low corner.
+  const joints = { bars: [], clips: [], socks: [], studs: [], sideStuds: [] };
   let askew = 0;
   if (fs.existsSync(SHADOW)) {
     const found = [];
@@ -297,6 +304,16 @@ function bake(def, entry, dry) {
     for (const s of found) {
       over(s.c); s.a = [s.a[0], -s.a[1], -s.a[2]];
       spin(s.c, turn); spin(s.a, turn);
+      if (s.kind === 'sock') {
+        // Only sockets that open downward on the stud grid are ones the bench can use.
+        const i = (s.c[0] + off[0] + hx) / 20 - 0.5, j = (s.c[2] + off[2] + hz) / 20 - 0.5, y = (s.c[1] + off[1]) / 2;
+        const whole = (v) => Math.abs(v - Math.round(v)) < 0.03;
+        if (s.a[1] > 0.995 && whole(i) && whole(j) && whole(y)) {
+          const row = [Math.round(i), Math.round(j), Math.round(y)];
+          if (!joints.socks.some((r) => r.join() === row.join())) joints.socks.push(row);
+        }
+        continue;
+      }
       const axis = s.a.findIndex((v) => Math.abs(v) > 0.995);
       if (axis < 0) { askew++; continue; }
       const row = [Math.round((s.c[0] + off[0] + hx) / 2), Math.round((s.c[1] + off[1]) / 2), Math.round((s.c[2] + off[2] + hz) / 2), axis, Math.round(s.len / 2)];
@@ -340,6 +357,10 @@ function bake(def, entry, dry) {
     return [r2((p[0] + off[0] + hx) / 2), r2((p[1] + off[1]) / 2), r2((p[2] + off[2] + hz) / 2), d === undefined ? '?' : +d];
   });
   const box = [0, 1, 2].map((a) => [r2((b.lo[a] + off[a] + [hx, 0, hz][a]) / 2), r2((b.hi[a] + off[a] + [hx, 0, hz][a]) / 2)]);
+  // The studs the bench can build on: whole cells on top, whole ticks on the sides.
+  const whole = (v) => Math.abs(v - Math.round(v)) < 0.03;
+  joints.studs = studsAt.filter((r) => r.every(whole)).map((r) => r.map(Math.round));
+  joints.sideStuds = sidesAt.filter((r) => r[3] !== '?' && r.slice(0, 3).every(whole)).map((r) => r.map(Math.round));
   const info = { tops: tops.length, open: own.length / 2, sides: sides.length, wantSides: wantSides.length, joints, checks, notes, turn, studsAt, sidesAt, box };
   if (dry) return info;
 
@@ -477,6 +498,7 @@ function bake(def, entry, dry) {
     return;
   }
   const at = (f) => pathToFileURL(path.join(root, 'src', f)).href;
+  globalThis.BRICKBENCH_RECIPES = true; // the recipes as written, without what an earlier run of this tool found
   const { PARTS } = await import(at('parts.js'));
   const { PART_NUMS } = await import(at('catalog.js'));
   const idOf = (word) => {
@@ -506,7 +528,7 @@ function bake(def, entry, dry) {
       if (r.sides && !list[id] && !said.length) said.push('its side studs are drawn by hand; converting gives LDraw\'s');
       for (const k of ['bars', 'clips']) {
         const have = (def[k] || []).length, there = r.joints[k].length;
-        if (shadow && there !== have) said.push(`the shadow library gives it ${there} ${k.slice(0, -1)} point${there === 1 ? '' : 's'} and the bench has ${have}` + (list[id] ? '' : ' (converting it picks them up; it then needs boxes of type b / c)'));
+        if (shadow && there !== have) said.push(`the shadow library gives it ${there} ${k.slice(0, -1)} point${there === 1 ? '' : 's'} and the bench has ${have}` + (def.boxes ? ' (its recipe sets its own)' : ' (run "npm run ldraw" to pick them up)'));
       }
       // What LDraw has, in the recipe's own terms, to correct the recipe from.
       if (said.some((c) => /studs? on top|on its sides/.test(c))) {
@@ -547,19 +569,20 @@ function bake(def, entry, dry) {
     added = id;
   }
 
-  const out = [], joined = [];
+  const out = [], joints = {};
   let flagged = 0;
   for (const id of Object.keys(list).sort()) {
     if (!PARTS[id]) { console.log(`${id}: no such part any more, skipped`); continue; }
     const r = bake(PARTS[id], list[id]);
     out.push(`  ${id}: { p: [${r.mesh.p}], n: [${r.mesh.n}], t: [${r.mesh.t}]${r.mesh.s.length ? `, s: [${r.mesh.s}]` : ''} },`);
     if (r.checks.length) flagged++;
-    const has = ['bars', 'clips'].filter((k) => r.joints[k].length);
-    if (has.length) joined.push(`  ${id}: { ${has.map((k) => `${k}: ${JSON.stringify(r.joints[k])}`).join(', ')} },`);
+    joints[id] = r.joints;
     // The part just converted is reported in full; the rest only if all are being rebuilt.
     if (added && id !== added) continue;
-    console.log(`${id}: ${show(list[id])} — ${r.tris} triangles, ${r.how}, facing ${r.turn}`
-      + has.map((k) => `, ${r.joints[k].length} ${k.slice(0, -1)}${r.joints[k].length === 1 ? '' : 's'}`).join(''));
+    console.log(`${id}: ${show(list[id])} — ${r.tris} triangles, ${r.how}, facing ${r.turn}`);
+    console.log('   joins: ' + ([['studs', 'stud'], ['sideStuds', 'side stud'], ['socks', 'socket'], ['bars', 'bar'], ['clips', 'clip or bar hole']]
+      .filter(([k]) => r.joints[k].length).map(([k, name]) => `${r.joints[k].length} ${name}${r.joints[k].length === 1 ? '' : 's'}`).join(', ') || 'none found')
+      + (r.joints.socks.length ? '' : '; sockets stay as the recipe has them'));
     for (const n of r.checks) console.log('   check: ' + n);
     for (const n of r.notes) console.log('   note: ' + n);
   }
@@ -573,16 +596,32 @@ export const LDRAW = {
 ${out.join('\n')}
 };
 `);
+  // How each converted part joins to others: its studs (from the LDraw file),
+  // and its sockets, bars and clips (from the shadow library). src/parts.js
+  // uses these in place of the recipe's own.
+  const SNAPS = path.join(root, 'src', 'snaps.js');
   if (fs.existsSync(SHADOW)) {
-    fs.writeFileSync(path.join(root, 'src', 'snaps.js'), `// Generated by tools/build-ldraw.cjs — do not edit.
-// Where bars are, and the clips and holes that take them, for the converted
-// parts: [x, y, z, axis (0 x, 1 y, 2 z), length] in ticks from the part's low
-// corner. Derived from the LDCad shadow library
+    const rows = [];
+    let count = 0;
+    for (const id of Object.keys(joints).sort()) {
+      const j = joints[id];
+      const has = ['studs', 'sideStuds', 'socks', 'bars', 'clips'].filter((k) => j[k] && j[k].length);
+      if (!has.length) continue;
+      count++;
+      rows.push(`  ${id}: { ${has.map((k) => `${k}: ${JSON.stringify(j[k])}`).join(', ')} },`);
+    }
+    fs.writeFileSync(SNAPS, `// Generated by tools/build-ldraw.cjs — do not edit.
+// How each converted part joins to others. studs and socks: [i, j, ticks up]
+// by stud cell; sideStuds: [x, y, z, direction] in ticks from the part's low
+// corner; bars, and the clips and holes that take them: [x, y, z, axis (0 x,
+// 1 y, 2 z), length] in ticks. Studs are read from the LDraw file; the rest is
+// derived from the LDCad shadow library
 // (https://github.com/RolandMelkert/LDCadShadowLibrary), CC BY-SA 4.0.
 export const SNAPS = {
-${joined.join('\n')}
+${rows.join('\n')}
 };
 `);
-  } else console.log('tools/ldraw-shadow not found: bars and clips in src/snaps.js were left as they are.');
+    console.log(`src/snaps.js: connections for ${count} part${count === 1 ? '' : 's'}.`);
+  } else console.log('tools/ldraw-shadow not found: the connections in src/snaps.js were left as they are.');
   console.log(`src/ldraw.js: ${out.length} part${out.length === 1 ? '' : 's'}` + (flagged ? `, ${flagged} with something to check (run "npm run ldraw" to see them all)` : '') + '. Reload the bench to see ' + (added || 'them') + '.');
 })().catch((e) => fail(e.message));

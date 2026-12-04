@@ -244,3 +244,55 @@ export function getPartGeometry(def) {
   }
   return cache.get(def.id);
 }
+
+// The outline of a converted mesh: only where two faces meet at a real corner.
+// LDraw meshes are assembled from primitives whose edges need not meet corner
+// to corner, so THREE.EdgesGeometry (which pairs edges by their end points)
+// outlines every such seam. Here edges are paired along the line they lie on,
+// and a stretch is drawn where faces at more than `deg` to each other overlap.
+export function creaseEdges(geometry, deg = 40) {
+  const pos = geometry.attributes.position.array, idx = geometry.index.array;
+  const lines = new Map(), cos = Math.cos((deg * Math.PI) / 180), q = (v, s) => Math.round(v * s);
+  const P3 = (i) => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
+  for (let f = 0; f < idx.length; f += 3) {
+    const v = [P3(idx[f]), P3(idx[f + 1]), P3(idx[f + 2])];
+    const e1 = [v[1][0] - v[0][0], v[1][1] - v[0][1], v[1][2] - v[0][2]], e2 = [v[2][0] - v[0][0], v[2][1] - v[0][1], v[2][2] - v[0][2]];
+    const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    const nl = Math.hypot(n[0], n[1], n[2]);
+    if (nl < 1e-10) continue;
+    n[0] /= nl; n[1] /= nl; n[2] /= nl;
+    for (let k = 0; k < 3; k++) {
+      const a = v[k], b = v[(k + 1) % 3];
+      const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(d[0], d[1], d[2]);
+      if (l < 1e-5) continue;
+      d[0] /= l; d[1] /= l; d[2] /= l;
+      // One direction per line, whichever way the edge was wound.
+      const lead = Math.abs(d[0]) > 1e-4 ? d[0] : Math.abs(d[1]) > 1e-4 ? d[1] : d[2];
+      if (lead < 0) { d[0] = -d[0]; d[1] = -d[1]; d[2] = -d[2]; }
+      const ta = a[0] * d[0] + a[1] * d[1] + a[2] * d[2], tb = b[0] * d[0] + b[1] * d[1] + b[2] * d[2];
+      const o = [a[0] - d[0] * ta, a[1] - d[1] * ta, a[2] - d[2] * ta];
+      const key = q(d[0], 100) + ',' + q(d[1], 100) + ',' + q(d[2], 100) + '|' + q(o[0], 250) + ',' + q(o[1], 250) + ',' + q(o[2], 250);
+      let g = lines.get(key);
+      if (!g) lines.set(key, g = { d, o, e: [] });
+      g.e.push([Math.min(ta, tb), Math.max(ta, tb), n]);
+    }
+  }
+  const out = [];
+  for (const { d, o, e } of lines.values()) {
+    const cut = [];
+    for (let i = 0; i < e.length; i++) for (let j = i + 1; j < e.length; j++) {
+      const lo = Math.max(e[i][0], e[j][0]), hi = Math.min(e[i][1], e[j][1]);
+      if (hi - lo < 1e-4) continue;
+      if (e[i][2][0] * e[j][2][0] + e[i][2][1] * e[j][2][1] + e[i][2][2] * e[j][2][2] < cos) cut.push([lo, hi]);
+    }
+    cut.sort((a, b) => a[0] - b[0]);
+    for (let i = 0; i < cut.length;) {
+      let [lo, hi] = cut[i++];
+      while (i < cut.length && cut[i][0] <= hi + 1e-4) hi = Math.max(hi, cut[i++][1]);
+      out.push(o[0] + d[0] * lo, o[1] + d[1] * lo, o[2] + d[2] * lo, o[0] + d[0] * hi, o[1] + d[1] * hi, o[2] + d[2] * hi);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  return g;
+}

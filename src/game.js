@@ -4,7 +4,8 @@ import {
   COLORS, STARTER_SET, STARTER_COLORS, elementId,
 } from './constants.js';
 import { PARTS, CATEGORIES } from './parts.js';
-import { getPartGeometry } from './partGeometry.js';
+import { getPartGeometry, creaseEdges } from './partGeometry.js';
+import { LDRAW } from './ldraw.js';
 import { plastic, settle } from './plastic.js';
 import { frame, turn, MUL, INV, TURN, QUAT, DIRS, UP_DIR } from './orient.js';
 
@@ -742,7 +743,7 @@ export class Game {
       const g = new THREE.Mesh(b.mesh.geometry, this.ghostMat);
       g.renderOrder = 2;
       if (edges) {
-        if (!this.edgeCache.has(b.type)) this.edgeCache.set(b.type, new THREE.EdgesGeometry(b.mesh.geometry, 40));
+        if (!this.edgeCache.has(b.type)) this.edgeCache.set(b.type, LDRAW[b.type] && !b.def.glass ? creaseEdges(b.mesh.geometry, 40) : new THREE.EdgesGeometry(b.mesh.geometry, 40));
         const line = new THREE.LineSegments(this.edgeCache.get(b.type), this.ghostLine);
         line.renderOrder = 3;
         g.add(line);
@@ -769,15 +770,15 @@ export class Game {
       const dx = (fa.sx + o[0] - f.sx) / 2, dy = (fa.sy + o[1] - f.sy) / 2, dz = (fa.sz + o[2] - f.sz) / 2;
       s.members.push({ b: m, dx, dy, dz, rot: mrot });
       for (const [x0, x1, y0, y1, z0, z1, t] of f.boxes) {
-        s.boxes.push([dx + x0, dx + x1, dy + y0, dy + y1, dz + z0, dz + z1, t]);
+        s.boxes.push([dx + x0, dx + x1, dy + y0, dy + y1, dz + z0, dz + z1, t, m]);
         s.minY = Math.min(s.minY, dy + y0);
         s.maxY = Math.max(s.maxY, dy + y1);
       }
       for (const [x, y, z, d] of f.studs) s.studs.push([dx + x, dy + y, dz + z, d]);
       for (const [x, y, z, d] of f.socks) s.socks.push([dx + x, dy + y, dz + z, d]);
       if (m.def.nest && mrot < 4) for (const [x, y, z] of f.socks) s.nests.push([dx + x, dy + y, dz + z]);
-      for (const [x, y, z, a, len] of f.bars) s.bars.push([dx + x, dy + y, dz + z, a, len]);
-      for (const [x, y, z, a, len] of f.clips) s.clips.push([dx + x, dy + y, dz + z, a, len]);
+      for (const [x, y, z, a, len] of f.bars) s.bars.push([dx + x, dy + y, dz + z, a, len, m]);
+      for (const [x, y, z, a, len] of f.clips) s.clips.push([dx + x, dy + y, dz + z, a, len, m]);
     }
     h.shapes[rot] = s;
     return s;
@@ -787,8 +788,19 @@ export class Game {
   _fits(s, x, y, z) {
     if (y + s.minY < 0 || y + s.maxY > MAX_LEVEL) return false;
     const g = this.built.grid;
-    for (const [x0, x1, y0, y1, z0, z1, t] of s.boxes) {
-      if (g.blocked(x + x0, x + x1, y + y0, y + y1, z + z0, z + z1, t)) return false;
+    // Two bricks joined here by a bar in a clip or hole may share space when
+    // either has only its rough footprint to go by: the bar is in the hole.
+    // Parts whose recipes give exact boxes are held to them.
+    let free = null;
+    if ((s.clips.length && g.bars.length) || (s.bars.length && g.clips.length)) {
+      const note = (m, o) => { if (o && (!m.def.boxes || !o.def.boxes || m.def.lap || o.def.lap)) (free || (free = [])).push(m, o); };
+      for (const [dx, dy, dz, a, len, m] of s.clips) note(m, g.barIn({ p: [x + dx, y + dy, z + dz], a, len }));
+      for (const [dx, dy, dz, a, len, m] of s.bars) note(m, g.clipOn({ p: [x + dx, y + dy, z + dz], a, len }));
+    }
+    const joined = (m, o) => { for (let i = 0; i < free.length; i += 2) if (free[i] === m && free[i + 1] === o) return true; return false; };
+    for (const [x0, x1, y0, y1, z0, z1, t, m] of s.boxes) {
+      if (free ? g._overlaps(x + x0, x + x1, y + y0, y + y1, z + z0, z + z1, (e) => !passes(t, e.t) && !joined(m, e.b))
+        : g.blocked(x + x0, x + x1, y + y0, y + y1, z + z0, z + z1, t)) return false;
     }
     return true;
   }

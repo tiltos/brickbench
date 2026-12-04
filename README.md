@@ -99,11 +99,11 @@ npm run ldraw -- --audit            # compare every part in the catalogue with L
 
 Reload the page to see it. The meshes are baked into `src/ldraw.js` and the choices kept in `tools/ldraw-parts.json`; commit both.
 
-Only the look changes: the part's size, studs and collisions still come from its recipe in `src/parts.js`. A part with studs is lined up by laying the mesh's studs over the recipe's, so it lands in the right place facing the right way. The tool prints a `check:` line when the two disagree. If the real part simply overhangs (a clip, a bar frame), or has studs that are only for show (inside a crate, or between grid cells on top of a cone), add `--ok`; such studs stay in the mesh. If the stud counts or the height differ, the recipe is wrong and needs correcting.
+Converting a part brings its connections as well as its shape: its studs and side studs are read from the LDraw file, and its sockets, bars, clips and bar holes from the shadow library (below). The tool prints them on a `joins:` line and writes them to `src/snaps.js`, and the bench uses them in place of the recipe's. The part's size and collisions still come from its recipe in `src/parts.js`. A part with studs is lined up by laying the mesh's studs over the recipe's, so it lands in the right place facing the right way. The tool prints a `check:` line when the two disagree. If the real part simply overhangs (a clip, a bar frame), or has studs that are only for show (inside a crate, or between grid cells on top of a cone), add `--ok`; such studs stay in the mesh. If the stud counts or the height differ, the recipe is wrong and needs correcting.
 
-### Bars and clips
+### Sockets, bars and clips
 
-LDraw files hold shapes only. Where a part has a bar, a clip, or a hole a bar fits comes from the [LDCad shadow library](https://github.com/RolandMelkert/LDCadShadowLibrary) by Roland Melkert and contributors, licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Clone it into `tools/ldraw-shadow` (git ignores it) and `npm run ldraw` also writes `src/snaps.js`, the bar and clip points of every converted part. That file is derived from the shadow library and carries the same licence.
+LDraw files hold shapes only. Where a part has a socket for a stud, a bar, a clip, or a hole a bar fits comes from the [LDCad shadow library](https://github.com/RolandMelkert/LDCadShadowLibrary) by Roland Melkert and contributors, licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Clone it into `tools/ldraw-shadow` (git ignores it) and `npm run ldraw` also writes `src/snaps.js`, the connections of every converted part. The library does not describe the sockets of every part; where it has none, the recipe's are kept. That file is derived from the shadow library and carries the same licence.
 
 ## Notes
 

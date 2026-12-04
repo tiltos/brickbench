@@ -723,6 +723,10 @@ add('special', 'xOct', 'Plate special 2 × 2 with octagonal bar frame', 'Bar fra
   // The four bars that run square to the plate take a clip. The four across
   // the corners would need a clip turned 45°, which the bench cannot place.
   bars: [[25, 3, 10, 2, 12], [-5, 3, 10, 2, 12], [10, 3, 25, 0, 12], [10, 3, -5, 0, 12]],
+  // The ring is sunk into the plate's rounded top, so a clip held on it may
+  // turn inward and lie over the plate (`lap`: a part clipped to this one may
+  // share its space).
+  lap: true,
   boxes: [[0, 20, 0, 4, 0, 20, 's'], [23, 27, 1, 5, 4, 16, 'b'], [-7, -3, 1, 5, 4, 16, 'b'], [4, 16, 1, 5, 23, 27, 'b'], [4, 16, 1, 5, -7, -3, 'b']],
 });
 
@@ -755,6 +759,20 @@ const ROT = [
   (i, j, w, d) => [w - 1 - i, d - 1 - j],
   (i, j, w, d) => [d - 1 - j, i],
 ];
+
+// A converted part joins the way its LDraw file and the shadow library say
+// (src/snaps.js, written by "npm run ldraw"), not the way its recipe guessed.
+// (The converter itself asks for the recipes alone, to line meshes up against.)
+for (const [id, s] of globalThis.BRICKBENCH_RECIPES ? [] : Object.entries(SNAPS)) {
+  const def = PARTS[id];
+  if (!def) continue;
+  for (const k of ['studs', 'sideStuds', 'socks']) if (s[k]) def[k] = s[k];
+}
+
+// The tall end of the 3 × 1 curved slope stands a plate clear of what it sits on.
+PARTS.c3x1.boxes = [[0, 10, 4, 12, 0, 10, 's'], [0, 10, 0, 12, 10, 30, 's']];
+// The bar of the round plate with bar hangs out past its footprint.
+PARTS.pr1bar.boxes = [[0, 10, 0, 4, 0, 10, 's'], [13, 21, 1, 5, 3, 7, 'b']];
 
 // Round 1 × 1 parts also press in between four studs.
 for (const id of ['pr1', 'pr1o', 'r1', 'cone1', 'tr1']) PARTS[id].nest = true;
