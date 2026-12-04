@@ -6,15 +6,25 @@ import {
 import { PARTS, CATEGORIES } from './parts.js';
 import { getPartGeometry } from './partGeometry.js';
 import { plastic, settle } from './plastic.js';
+import { frame, turn, MUL, INV, TURN, QUAT, DIRS, UP_DIR } from './orient.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const STEP = 1 / 120;
 const ORIGIN = new THREE.Vector3(BASE_ORIGIN.x, BASE_TOP, BASE_ORIGIN.z);
 const IDENTITY = new THREE.Quaternion();
 const key2 = (x, z) => `${x},${z}`;
-const key3 = (x, y, z) => `${x},${y},${z}`;
+const key4 = (x, y, z, d) => `${x},${y},${z},${d}`;
+// Bricks keep gx / gz in studs, in steps of a tenth for ones lying on a side;
+// T turns that into whole ticks.
+const T = (v) => Math.round(v * 10);
+const cellOf = (t) => Math.floor(t / 10);
+const eachCell = (x0, x1, z0, z1, fn) => {
+  for (let cx = cellOf(x0); cx <= cellOf(x1 - 1); cx++) for (let cz = cellOf(z0); cz <= cellOf(z1 - 1); cz++) fn(key2(cx, cz));
+};
+// A socket at this spot (in ticks) is over one of the mat's own grid points.
+const onMat = (x, z) => (((x - 5) % 10) + 10) % 10 === 0 && (((z - 5) % 10) + 10) % 10 === 0 && onGrid((x - 5) / 10, (z - 5) / 10);
 const RIGID = /^t[A-Z]|hinges|baseplates/; // parts that have to stay dead square
-const JQ = new THREE.Quaternion(), JE = new THREE.Euler();
+const JQ = new THREE.Quaternion(), JE = new THREE.Euler(), V1 = new THREE.Vector3();
 // Depth-only pass for see-through bricks, drawn after everything opaque.
 const SHELL = new THREE.MeshBasicMaterial({
   colorWrite: false, transparent: true,
@@ -27,9 +37,10 @@ const mod4 = (n) => ((n % 4) + 4) % 4;
 // A pin or axle ('r') may share space with a hole ('h'); nothing else overlaps.
 const threads = (a, b) => (a === 'r' && b === 'h') || (a === 'h' && b === 'r');
 
-// Occupancy and connection points for one rigid set of bricks. Space is kept
-// as vertical intervals per stud column; studs and the sockets that take them
-// are looked up by exact position.
+// Occupancy and connection points for one rigid set of bricks, in ticks (a
+// tenth of a stud, a quarter of a plate). Solid space is kept as boxes, indexed
+// by the stud columns they touch; studs and the sockets that take them are
+// looked up by exact position and the way the stud points.
 class Grid {
   constructor() {
     this.cols = new Map();
@@ -38,76 +49,85 @@ class Grid {
   }
 
   add(b) {
-    const f = b.def.r[b.rot];
-    for (const [i, j, y0, y1, t] of f.cols) {
-      const k = key2(b.gx + i, b.gz + j);
-      let a = this.cols.get(k);
-      if (!a) this.cols.set(k, (a = []));
-      a.push({ y0: b.gy + y0, y1: b.gy + y1, t, b });
+    const f = frame(b.def, b.rot), X = T(b.gx), Y = b.gy, Z = T(b.gz);
+    for (const [x0, x1, y0, y1, z0, z1, t] of f.boxes) {
+      const e = { x0: X + x0, x1: X + x1, y0: Y + y0, y1: Y + y1, z0: Z + z0, z1: Z + z1, t, b };
+      eachCell(e.x0, e.x1, e.z0, e.z1, (k) => {
+        const a = this.cols.get(k);
+        if (a) a.push(e); else this.cols.set(k, [e]);
+      });
     }
-    for (const [i, j, y] of f.studs) this.studs.set(key3(b.gx + i, b.gy + y, b.gz + j), b);
-    for (const [i, j, y] of f.socks) this.socks.set(key3(b.gx + i, b.gy + y, b.gz + j), b);
+    for (const [x, y, z, d] of f.studs) this.studs.set(key4(X + x, Y + y, Z + z, d), b);
+    for (const [x, y, z, d] of f.socks) this.socks.set(key4(X + x, Y + y, Z + z, d), b);
   }
 
   remove(b) {
-    const f = b.def.r[b.rot];
-    for (const [i, j] of f.cols) {
-      const k = key2(b.gx + i, b.gz + j);
-      const a = this.cols.get(k);
-      if (!a) continue;
-      const rest = a.filter((e) => e.b !== b);
-      if (rest.length) this.cols.set(k, rest);
-      else this.cols.delete(k);
+    const f = frame(b.def, b.rot), X = T(b.gx), Y = b.gy, Z = T(b.gz);
+    for (const [x0, x1, , , z0, z1] of f.boxes) {
+      eachCell(X + x0, X + x1, Z + z0, Z + z1, (k) => {
+        const a = this.cols.get(k);
+        if (!a) return;
+        const rest = a.filter((e) => e.b !== b);
+        if (rest.length) this.cols.set(k, rest);
+        else this.cols.delete(k);
+      });
     }
-    for (const [i, j, y] of f.studs) {
-      const k = key3(b.gx + i, b.gy + y, b.gz + j);
+    for (const [x, y, z, d] of f.studs) {
+      const k = key4(X + x, Y + y, Z + z, d);
       if (this.studs.get(k) === b) this.studs.delete(k);
     }
-    for (const [i, j, y] of f.socks) {
-      const k = key3(b.gx + i, b.gy + y, b.gz + j);
+    for (const [x, y, z, d] of f.socks) {
+      const k = key4(X + x, Y + y, Z + z, d);
       if (this.socks.get(k) === b) this.socks.delete(k);
     }
   }
 
-  blocked(x, z, y0, y1, t) {
-    const a = this.cols.get(key2(x, z));
-    if (!a) return false;
-    for (const e of a) if (e.y0 < y1 && y0 < e.y1 && !threads(t, e.t)) return true;
-    return false;
+  // Calls fn(entry) for every box overlapping this one; stops when fn returns true.
+  _overlaps(x0, x1, y0, y1, z0, z1, fn) {
+    let hit = false;
+    eachCell(x0, x1, z0, z1, (k) => {
+      const a = !hit && this.cols.get(k);
+      if (!a) return;
+      for (const e of a) {
+        if (e.x0 < x1 && x0 < e.x1 && e.y0 < y1 && y0 < e.y1 && e.z0 < z1 && z0 < e.z1 && fn(e)) { hit = true; return; }
+      }
+    });
+    return hit;
   }
 
-  // Calls fn for each brick that a rod or hole in this span is threaded with.
-  threaded(x, z, y0, y1, t, fn) {
+  blocked(x0, x1, y0, y1, z0, z1, t) {
+    return this._overlaps(x0, x1, y0, y1, z0, z1, (e) => !threads(t, e.t));
+  }
+
+  // Calls fn for each brick that a rod or hole in this box is threaded with.
+  threaded(x0, x1, y0, y1, z0, z1, t, fn) {
     if (t === 's') return false;
-    const a = this.cols.get(key2(x, z));
-    if (!a) return false;
     let any = false;
-    for (const e of a) {
-      if (e.y0 < y1 && y0 < e.y1 && threads(t, e.t)) {
-        any = true;
-        if (fn) fn(e.b);
-      }
-    }
+    this._overlaps(x0, x1, y0, y1, z0, z1, (e) => {
+      if (threads(t, e.t)) { any = true; if (fn) fn(e.b); }
+      return false;
+    });
     return any;
   }
 
-  inHole(x, z, y) {
-    const a = this.cols.get(key2(x, z));
+  // Is there an open hole at this height in stud column (cx, cz)?
+  inHole(cx, cz, y) {
+    const a = this.cols.get(key2(cx, cz));
     return !!a && a.some((e) => e.t === 'h' && e.y0 <= y && y < e.y1);
   }
 
   neighbours(b, fn) {
-    const f = b.def.r[b.rot];
-    for (const [i, j, y] of f.studs) {
-      const o = this.socks.get(key3(b.gx + i, b.gy + y, b.gz + j));
+    const f = frame(b.def, b.rot), X = T(b.gx), Y = b.gy, Z = T(b.gz);
+    for (const [x, y, z, d] of f.studs) {
+      const o = this.socks.get(key4(X + x, Y + y, Z + z, d));
       if (o && o !== b) fn(o);
     }
-    for (const [i, j, y] of f.socks) {
-      const o = this.studs.get(key3(b.gx + i, b.gy + y, b.gz + j));
+    for (const [x, y, z, d] of f.socks) {
+      const o = this.studs.get(key4(X + x, Y + y, Z + z, d));
       if (o && o !== b) fn(o);
     }
-    for (const [i, j, y0, y1, t] of f.cols) {
-      this.threaded(b.gx + i, b.gz + j, b.gy + y0, b.gy + y1, t, (o) => { if (o !== b) fn(o); });
+    for (const [x0, x1, y0, y1, z0, z1, t] of f.boxes) {
+      this.threaded(X + x0, X + x1, Y + y0, Y + y1, Z + z0, Z + z1, t, (o) => { if (o !== b) fn(o); });
     }
   }
 }
@@ -217,9 +237,9 @@ export class Game {
 
   // Where the brick sits inside its clump's frame.
   _local(b) {
-    const f = b.def.r[b.rot];
-    b.lp.set((b.gx + f.fw / 2) * P, b.gy * TICK, (b.gz + f.fd / 2) * P);
-    yawQuat(b.rot, b.lq);
+    const f = frame(b.def, b.rot);
+    b.lp.set((T(b.gx) + f.off[0]) * TICK, (b.gy + f.off[1]) * TICK, (T(b.gz) + f.off[2]) * TICK);
+    b.lq.copy(QUAT[b.rot]);
   }
 
   _attach(b, clump) {
@@ -231,7 +251,7 @@ export class Game {
       const c = b.def.col;
       b.collider = this.world.createCollider(
         this.RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz)
-          .setTranslation(b.lp.x, b.lp.y + c.hy, b.lp.z)
+          .setTranslation(...V1.set(0, c.hy, 0).applyQuaternion(b.lq).add(b.lp).toArray())
           .setRotation({ x: b.lq.x, y: b.lq.y, z: b.lq.z, w: b.lq.w })
           .setFriction(0.6)
           .setRestitution(0.06)
@@ -494,12 +514,15 @@ export class Game {
     // Pressed on by hand: a hair off true, within the clearance moulded into
     // the part. The same brick in the same place always settles the same way.
     if (!RIGID.test(b.def.cat)) {
-      const f = b.def.r[rot];
+      const f = frame(b.def, rot);
       let s = (Math.imul(gx + 131, 73856093) ^ Math.imul(gy + 17, 19349663) ^ Math.imul(gz + 257, 83492791) ^ Math.imul(b.type.length * 31 + b.type.charCodeAt(b.type.length - 1), 2654435761)) >>> 0;
       const rnd = () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-      const j = settle((f.fw * P) / 2, (f.fd * P) / 2, b.def.h * PH, 0.008, rnd, { free: b.def.cat === 'tiles' });
-      pos.x += j.dx; pos.y += j.dy; pos.z += j.dz;
-      b.mesh.quaternion.premultiply(JQ.setFromEuler(JE.set(j.tx, j.yaw, j.tz)));
+      const j = settle((f.sx * TICK) / 2, (f.sz * TICK) / 2, f.sy * TICK, 0.008, rnd, { free: b.def.cat === 'tiles' && rot < 4 });
+      pos.x += j.dx; pos.z += j.dz;
+      if (rot < 4) { // a brick on its side only shuffles sideways
+        pos.y += j.dy;
+        b.mesh.quaternion.premultiply(JQ.setFromEuler(JE.set(j.tx, j.yaw, j.tz)));
+      }
     }
     if (animate) b.anim = { from: b.mesh.position.clone(), to: pos, t: 0 };
     else { b.anim = null; b.mesh.position.copy(pos); }
@@ -508,9 +531,9 @@ export class Game {
   // Pressed onto the mat's own grid.
   _grounded(b) {
     if (b.gy > 0) return false;
-    for (const [i, j, y] of b.def.r[b.rot].socks) {
-      const x = b.gx + i, z = b.gz + j;
-      if (b.gy + y === 0 && onGrid(x, z)) return true;
+    const X = T(b.gx), Z = T(b.gz);
+    for (const [x, y, z, d] of frame(b.def, b.rot).socks) {
+      if (d === UP_DIR && b.gy + y === 0 && onMat(X + x, Z + z)) return true;
     }
     return false;
   }
@@ -593,8 +616,10 @@ export class Game {
       const rest = [...clump.bricks].filter((b) => !set.includes(b));
       this._dissolve(clump);
       for (const comp of this._components(rest)) this._loose(comp, t, quat, v);
-      const xAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(brick.mesh.quaternion);
-      rot = mod4(Math.round(Math.atan2(-xAxis.z, xAxis.x) / (Math.PI / 2)));
+      // Stood upright, facing the nearest quarter turn to how it was lying.
+      const up = brick.rot < 4 ? brick.rot : 0;
+      const xAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(quat).applyQuaternion(QUAT[up]);
+      rot = MUL[mod4(Math.round(Math.atan2(-xAxis.z, xAxis.x) / (Math.PI / 2)) - up)][brick.rot];
     }
     const rel = new Map();
     for (const b of set) {
@@ -637,69 +662,115 @@ export class Game {
     }
   }
 
-  // The held set laid out for a given facing of the anchor brick: where each
-  // member sits relative to the anchor's corner, and everything it occupies.
+  // The held set laid out for a given orientation of the anchor brick: where
+  // each member sits relative to the low corner of the anchor's box (in
+  // ticks), and everything the set occupies and offers.
   _shape(rot) {
     const h = this.held;
     if (h.shapes[rot]) return h.shapes[rot];
-    const k = mod4(rot - h.a0);
-    const A = h.anchor, fa0 = A.def.r[h.a0], fa = A.def.r[rot];
-    const c0x = 2 * A.gx + fa0.fw, c0z = 2 * A.gz + fa0.fd;
-    const s = { members: [], cols: [], studs: [], socks: [], minY: Infinity, maxY: -Infinity, fw: fa.fw, fd: fa.fd };
+    const k = MUL[rot][INV[h.a0]]; // the turn that takes the set from how it was picked up
+    const A = h.anchor, fa0 = frame(A.def, h.a0), fa = frame(A.def, rot);
+    const c0 = [2 * T(A.gx) + fa0.sx, 2 * A.gy + fa0.sy, 2 * T(A.gz) + fa0.sz];
+    const s = { members: [], boxes: [], studs: [], socks: [], minY: Infinity, maxY: -Infinity, sx: fa.sx, sy: fa.sy, sz: fa.sz, off: fa.off };
     for (const m of h.bricks) {
-      const f0 = m.def.r[m.rot];
-      let ox = 2 * m.gx + f0.fw - c0x, oz = 2 * m.gz + f0.fd - c0z;
-      for (let i = 0; i < k; i++) [ox, oz] = [oz, -ox];
-      const mrot = (m.rot + k) % 4, f = m.def.r[mrot];
-      const dx = (fa.fw + ox - f.fw) / 2, dz = (fa.fd + oz - f.fd) / 2, dy = m.gy - A.gy;
+      const f0 = frame(m.def, m.rot);
+      const o = turn(k, 2 * T(m.gx) + f0.sx - c0[0], 2 * m.gy + f0.sy - c0[1], 2 * T(m.gz) + f0.sz - c0[2]);
+      const mrot = MUL[k][m.rot], f = frame(m.def, mrot);
+      const dx = (fa.sx + o[0] - f.sx) / 2, dy = (fa.sy + o[1] - f.sy) / 2, dz = (fa.sz + o[2] - f.sz) / 2;
       s.members.push({ b: m, dx, dy, dz, rot: mrot });
-      for (const [i, j, y0, y1, t] of f.cols) {
-        s.cols.push([dx + i, dz + j, dy + y0, dy + y1, t]);
+      for (const [x0, x1, y0, y1, z0, z1, t] of f.boxes) {
+        s.boxes.push([dx + x0, dx + x1, dy + y0, dy + y1, dz + z0, dz + z1, t]);
         s.minY = Math.min(s.minY, dy + y0);
         s.maxY = Math.max(s.maxY, dy + y1);
       }
-      for (const [i, j, y] of f.studs) s.studs.push([dx + i, dy + y, dz + j]);
-      for (const [i, j, y] of f.socks) s.socks.push([dx + i, dy + y, dz + j]);
+      for (const [x, y, z, d] of f.studs) s.studs.push([dx + x, dy + y, dz + z, d]);
+      for (const [x, y, z, d] of f.socks) s.socks.push([dx + x, dy + y, dz + z, d]);
     }
     h.shapes[rot] = s;
     return s;
   }
 
-  _fits(s, gx, gy, gz) {
-    if (gy + s.minY < 0 || gy + s.maxY > MAX_LEVEL) return false;
+  // x, y, z: where the low corner of the anchor's box would go, in ticks.
+  _fits(s, x, y, z) {
+    if (y + s.minY < 0 || y + s.maxY > MAX_LEVEL) return false;
     const g = this.built.grid;
-    for (const [dx, dz, y0, y1, t] of s.cols) if (g.blocked(gx + dx, gz + dz, gy + y0, gy + y1, t)) return false;
+    for (const [x0, x1, y0, y1, z0, z1, t] of s.boxes) {
+      if (g.blocked(x + x0, x + x1, y + y0, y + y1, z + z0, z + z1, t)) return false;
+    }
     return true;
   }
 
-  // Held by studs: on the mat, on built studs, or under built sockets.
-  _studJoin(s, gx, gy, gz) {
+  // Held by studs: on the mat, on built studs, or with its own studs in built sockets.
+  _studJoin(s, x, y, z) {
     const g = this.built.grid;
-    for (const [dx, dy, dz] of s.socks) {
-      const x = gx + dx, y = gy + dy, z = gz + dz;
-      if (y === 0 && onGrid(x, z)) return true;
-      if (g.studs.has(key3(x, y, z))) return true;
+    for (const [dx, dy, dz, d] of s.socks) {
+      if (d === UP_DIR && y + dy === 0 && onMat(x + dx, z + dz)) return true;
+      if (g.studs.has(key4(x + dx, y + dy, z + dz, d))) return true;
     }
-    for (const [dx, dy, dz] of s.studs) if (g.socks.has(key3(gx + dx, gy + dy, gz + dz))) return true;
+    for (const [dx, dy, dz, d] of s.studs) if (g.socks.has(key4(x + dx, y + dy, z + dz, d))) return true;
     return false;
   }
 
   // Held by a pin or axle running through a hole.
-  _threadJoin(s, gx, gy, gz) {
+  _threadJoin(s, x, y, z) {
     const g = this.built.grid;
-    for (const [dx, dz, y0, y1, t] of s.cols) if (g.threaded(gx + dx, gz + dz, gy + y0, gy + y1, t)) return true;
+    for (const [x0, x1, y0, y1, z0, z1, t] of s.boxes) {
+      if (g.threaded(x + x0, x + x1, y + y0, y + y1, z + z0, z + z1, t)) return true;
+    }
     return false;
+  }
+
+  // Building sideways: studs that point out of the side of the brick under the
+  // cursor (or its sockets, if it is itself lying over) take whatever in hand
+  // faces the same way.
+  _sideSnap(s, target, hp, n) {
+    const f = frame(target.def, target.rot), X = T(target.gx), Y = target.gy, Z = T(target.gz);
+    const cands = [];
+    const consider = (list, mine, sign) => {
+      for (const [x, y, z, d] of list) {
+        if (d === UP_DIR && target.rot < 4) continue; // ordinary stacking is handled by the caller
+        const p = [X + x, Y + y, Z + z], v = DIRS[d];
+        const r = [hp[0] - p[0], hp[1] - p[1], hp[2] - p[2]];
+        const dist = Math.hypot(r[0], r[1], r[2]);
+        if (dist > 9) continue;
+        // Pointing at the face the stud comes out of, or at the stud itself.
+        const facing = (n.x * v[0] + n.y * v[1] + n.z * v[2]) * sign, out = (r[0] * v[0] + r[1] * v[1] + r[2] * v[2]) * sign;
+        if (facing > 0.5 || out > 0.5) cands.push({ p, d, r, dist, mine });
+      }
+    };
+    consider(f.studs, s.socks, 1);
+    consider(f.socks, s.studs, -1);
+    cands.sort((a, b) => a.dist - b.dist);
+    for (const c of cands) {
+      // Aim a little off the stud to slide a longer part along it.
+      const want = [c.p[0] + c.r[0] * 3, c.p[1] + c.r[1] * 3, c.p[2] + c.r[2] * 3];
+      let best = null, bestScore = Infinity;
+      for (const [x, y, z, d] of c.mine) {
+        if (d !== c.d) continue;
+        const pos = [c.p[0] - x, c.p[1] - y, c.p[2] - z];
+        if (!this._fits(s, pos[0], pos[1], pos[2])) continue;
+        const score = Math.hypot(pos[0] + s.sx / 2 - want[0], pos[1] + s.sy / 2 - want[1], pos[2] + s.sz / 2 - want[2]);
+        if (score < bestScore) { bestScore = score; best = pos; }
+      }
+      if (best) return { x: best[0], y: best[1], z: best[2] };
+    }
+    return null;
   }
 
   _computeSnap(hit) {
     const h = this.held;
     const s = this._shape(h.rot);
-    const { fw, fd } = s;
+    const fw = s.sx / 10, fd = s.sz / 10;
     const n = hit.face.normal.clone().applyQuaternion(hit.object.quaternion);
     const target = hit.object.userData.brick;
+    if (target) {
+      const hp = [(hit.point.x - ORIGIN.x) / TICK, (hit.point.y - ORIGIN.y) / TICK, (hit.point.z - ORIGIN.z) / TICK];
+      const snap = this._sideSnap(s, target, hp, n);
+      if (snap) return snap;
+    }
     let side = false;
     if (target && Math.abs(n.y) < 0.5) {
-      const top = target.mesh.position.y + target.def.H * TICK;
+      const top = BASE_TOP + (target.gy + frame(target.def, target.rot).sy) * TICK;
       side = hit.point.y < top - 1e-3; // above that it's the side of a stud
     }
     const px = hit.point.x + n.x * 0.02, py = hit.point.y + n.y * 0.02, pz = hit.point.z + n.z * 0.02;
@@ -708,27 +779,28 @@ export class Game {
     if (side) {
       // Hug the face being pointed at rather than centring into it.
       if (n.x > 0.5) gx = Math.floor(lx);
-      else if (n.x < -0.5) gx = Math.floor(lx) - fw + 1;
+      else if (n.x < -0.5) gx = Math.ceil(Math.floor(lx) - fw + 1);
       if (n.z > 0.5) gz = Math.floor(lz);
-      else if (n.z < -0.5) gz = Math.floor(lz) - fd + 1;
+      else if (n.z < -0.5) gz = Math.ceil(Math.floor(lz) - fd + 1);
     }
-    let gy = (target ? Math.max(0, Math.floor((py - BASE_TOP) / TICK + 0.05)) : 0) - s.minY;
-    while (!this._fits(s, gx, gy, gz)) {
-      if (++gy > MAX_LEVEL) return null;
+    const x = gx * 10, z = gz * 10;
+    let y = (target ? Math.max(0, Math.floor((py - BASE_TOP) / TICK + 0.05)) : 0) - s.minY;
+    while (!this._fits(s, x, y, z)) {
+      if (++y > MAX_LEVEL) return null;
     }
     const def = h.anchor.def;
-    if (def.kind === 'rod' && h.bricks.length === 1) {
+    if (def.kind === 'rod' && h.bricks.length === 1 && h.rot < 4) {
       // A pin or axle slides down through holes until it is home.
       const g = this.built.grid;
       let sunk = 0;
-      while (sunk < def.insert && g.inHole(gx, gz, gy - 1) && this._fits(s, gx, gy - 1, gz)) { gy--; sunk++; }
-      if (!this._threadJoin(s, gx, gy, gz)) return null;
+      while (sunk < def.insert && g.inHole(gx, gz, y - 1) && this._fits(s, x, y - 1, z)) { y--; sunk++; }
+      if (!this._threadJoin(s, x, y, z)) return null;
     } else {
       // Settle downward until studs bite or something is in the way.
-      while (!this._studJoin(s, gx, gy, gz) && this._fits(s, gx, gy - 1, gz)) gy--;
-      if (!this._studJoin(s, gx, gy, gz) && !this._threadJoin(s, gx, gy, gz)) return null;
+      while (!this._studJoin(s, x, y, z) && this._fits(s, x, y - 1, z)) y--;
+      if (!this._studJoin(s, x, y, z) && !this._threadJoin(s, x, y, z)) return null;
     }
-    return { gx, gy, gz };
+    return { x, y, z };
   }
 
   _updateHeld() {
@@ -740,13 +812,13 @@ export class Game {
     if (h.snap) {
       const s = this._shape(h.rot);
       for (const m of s.members) {
-        const f = m.b.def.r[m.rot], g = h.ghosts.get(m.b);
+        const f = frame(m.b.def, m.rot), g = h.ghosts.get(m.b);
         g.position.set(
-          ORIGIN.x + (h.snap.gx + m.dx + f.fw / 2) * P,
-          ORIGIN.y + (h.snap.gy + m.dy) * TICK,
-          ORIGIN.z + (h.snap.gz + m.dz + f.fd / 2) * P,
+          ORIGIN.x + (h.snap.x + m.dx + f.off[0]) * TICK,
+          ORIGIN.y + (h.snap.y + m.dy + f.off[1]) * TICK,
+          ORIGIN.z + (h.snap.z + m.dz + f.off[2]) * TICK,
         );
-        yawQuat(m.rot, g.quaternion);
+        g.quaternion.copy(QUAT[m.rot]);
         if (m.b === h.anchor) h.target.copy(g.position);
       }
       this.ghost.visible = true;
@@ -758,7 +830,8 @@ export class Game {
         p.x = THREE.MathUtils.clamp(p.x, -130, 130);
         p.z = THREE.MathUtils.clamp(p.z, -34, 110);
         // Keep whatever hangs below the brick in hand clear of the desk.
-        p.y -= Math.min(0, this._shape(h.rot).minY) * TICK;
+        const s = this._shape(h.rot);
+        p.y -= Math.min(0, s.minY - s.off[1]) * TICK;
         h.target.copy(p);
       }
     }
@@ -772,7 +845,7 @@ export class Game {
     this.ghost.visible = false;
     this.ghost.clear();
     if (h.snap) {
-      for (const m of s.members) this._placeBuilt(m.b, h.snap.gx + m.dx, h.snap.gy + m.dy, h.snap.gz + m.dz, m.rot, true);
+      for (const m of s.members) this._placeBuilt(m.b, (h.snap.x + m.dx) / 10, h.snap.y + m.dy, (h.snap.z + m.dz) / 10, m.rot, true);
       this._refreshBuilt();
       this.sfx.snap();
     } else {
@@ -795,7 +868,19 @@ export class Game {
 
   rotateHeld(dir = 1) {
     if (!this.held) return;
-    this.held.rot = mod4(this.held.rot + dir);
+    this.held.rot = MUL[dir > 0 ? TURN.y : INV[TURN.y]][this.held.rot];
+    this._updateHeld();
+  }
+
+  // Tip what is in hand over a quarter turn: away from the viewer, or (roll)
+  // over to the viewer's right.
+  tiltHeld(roll = false) {
+    if (!this.held) return;
+    const v = this.camera.getWorldDirection(new THREE.Vector3());
+    let fx = Math.abs(v.x) > Math.abs(v.z) ? Math.sign(v.x) : 0, fz = fx ? 0 : Math.sign(v.z) || -1;
+    if (roll) [fx, fz] = [-fz, fx];
+    const k = fz > 0 ? TURN.x : fz < 0 ? INV[TURN.x] : fx > 0 ? INV[TURN.z] : TURN.z; // takes "up" to (fx, fz)
+    this.held.rot = MUL[k][this.held.rot];
     this._updateHeld();
   }
 
@@ -879,6 +964,8 @@ export class Game {
       const k = e.key.toLowerCase();
       if (k === 'r' || k === 'e' || k === ' ') { this.rotateHeld(1); e.preventDefault(); }
       else if (k === 'q') this.rotateHeld(-1);
+      else if (k === 't') this.tiltHeld(false);
+      else if (k === 'g') this.tiltHeld(true);
       else if (k === 'delete' || k === 'backspace') { this.deleteHeld(); e.preventDefault(); }
       else if (k === 'escape') this._cancelHeld();
     });
@@ -933,7 +1020,7 @@ export class Game {
     if (h) {
       const prev = h.pos.clone();
       h.pos.lerp(h.target, 1 - Math.exp(-dt * 22));
-      h.quat.slerp(yawQuat(mod4(h.rot - h.a0)), 1 - Math.exp(-dt * 26));
+      h.quat.slerp(QUAT[MUL[h.rot][INV[h.a0]]], 1 - Math.exp(-dt * 26));
       for (const [b, rel] of h.rel) {
         b.mesh.position.copy(rel).applyQuaternion(h.quat).add(h.pos);
         b.mesh.quaternion.copy(h.quat).multiply(b.lq);
@@ -969,7 +1056,7 @@ export class Game {
     const vec = (p) => [r(p.x), r(p.y), r(p.z)];
     const quat = (q) => [r(q.x), r(q.y), r(q.z), r(q.w)];
     const el = (b) => (b.element ? { e: b.element } : {}); // catalogue element id, where one exists
-    const cell = (b) => ({ t: b.type, c: b.color, ...el(b), g: [b.gx, b.gy, b.gz, b.rot] });
+    const cell = (b) => ({ t: b.type, c: b.color, ...el(b), g: [T(b.gx) / 10, b.gy, T(b.gz) / 10, b.rot] });
     const loose = (list, p, q) => {
       if (list.length === 1) {
         const b = list[0];
@@ -1007,12 +1094,14 @@ export class Game {
     budget -= valid.length;
     this.clearAll();
 
+    // g is [x, y, z, orientation]: x and z in studs (tenths for bricks on their
+    // side), y in ticks, orientation 0-3 upright or 4-23 (see orient.js).
     const cellOf = (e) => ({
-      gx: Math.round(e.g[0]), gy: Math.round(e.g[1] * ys), gz: Math.round(e.g[2]), rot: mod4(Math.round(e.g[3])),
+      gx: T(e.g[0]) / 10, gy: Math.round(e.g[1] * ys), gz: T(e.g[2]) / 10, rot: THREE.MathUtils.clamp(Math.round(e.g[3]), 0, 23),
     });
-    const inRange = (def, g) => g.gy >= 0 && g.gy + def.H <= MAX_LEVEL && Math.abs(g.gx) < 200 && Math.abs(g.gz) < 200;
-    const free = (grid, def, g) => def.r[g.rot].cols
-      .every(([i, j, y0, y1, t]) => !grid.blocked(g.gx + i, g.gz + j, g.gy + y0, g.gy + y1, t));
+    const inRange = (def, g) => g.gy >= 0 && g.gy + frame(def, g.rot).sy <= MAX_LEVEL && Math.abs(g.gx) < 200 && Math.abs(g.gz) < 200;
+    const free = (grid, def, g) => frame(def, g.rot).boxes.every(([x0, x1, y0, y1, z0, z1, t]) => !grid
+      .blocked(T(g.gx) + x0, T(g.gx) + x1, g.gy + y0, g.gy + y1, T(g.gz) + z0, T(g.gz) + z1, t));
     let stray = 0;
     const toTray = (b) => this._single(b, this._traySlot(stray++, 1), this._randomQuat());
 

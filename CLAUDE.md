@@ -23,7 +23,7 @@ Browser brick-building workbench. Vite 4 + three.js 0.170 + Rapier (compat build
 
 ## Things that are easy to get wrong
 
-- **Saves are a compatibility surface.** `game.getState()` / `loadState()`: built bricks are `{ t, c, e?, g: [gx, gy, gz, rot] }`. Colour keys and part ids are persisted, so never rename them. The 21 short colour keys (`red`, `transClear`, ...) are kept for old saves; every other colour is `c<catalogueId>`. `RETIRED` in `src/themes/index.js` maps old workshop ids to current ones.
+- **Saves are a compatibility surface.** `game.getState()` / `loadState()`: built bricks are `{ t, c, e?, g: [gx, gy, gz, rot] }`. `rot` 0–3 is an upright quarter turn; 4–23 are bricks on their side or upside down (`src/orient.js`), and those may have `gx` / `gz` in tenths of a stud. Colour keys and part ids are persisted, so never rename them. The 21 short colour keys (`red`, `transClear`, ...) are kept for old saves; every other colour is `c<catalogueId>`. `RETIRED` in `src/themes/index.js` maps old workshop ids to current ones.
 - **`src/catalog.js` is generated** by `tools/build-catalog.cjs` from Rebrickable CSVs. Change the generator (it holds the part id → part number map), not the output.
 - **Brick materials** come from `plastic()` in `src/plastic.js`, which patches the shader via `onBeforeCompile`. Use it for anything meant to look like a brick. Translucent ones set `userData.solid` so the AO pass still sees them.
 - **AO pass** (`GTAOPass` in `main.js`) has an overridden `overrideVisibility` that hides glass, skies, glows, alpha-tested cards and the placement ghost. New see-through or non-solid scenery must have `depthWrite: false` or `alphaTest`, or it will cast dark halos.

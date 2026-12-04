@@ -282,6 +282,12 @@ function sideStuds(id, label, short, w, d, faces) {
       if (f === '+x' || f === '-x') for (let j = 0; j < d; j++) k.sideStud(f === '+x' ? w : 0, 1.5, j + 0.5, [f === '+x' ? 1 : -1, 0]);
       else for (let i = 0; i < w; i++) k.sideStud(i + 0.5, 1.5, f === '+z' ? d : 0, [0, f === '+z' ? 1 : -1]);
     }
+  }, {
+    // Where those studs are for building on: [x, y, z, direction] in ticks
+    // (see orient.js; directions 0 1 4 5 are +x -x +z -z).
+    sideStuds: faces.flatMap((f) => (f === '+x' || f === '-x'
+      ? Array.from({ length: d }, (_, j) => [f === '+x' ? w * 10 : 0, 6, j * 10 + 5, f === '+x' ? 0 : 1])
+      : Array.from({ length: w }, (_, i) => [i * 10 + 5, 6, f === '+z' ? d * 10 : 0, f === '+z' ? 4 : 5]))),
   });
 }
 sideStuds('x1s1', 'Brick special 1 × 1 with stud on 1 side', '1×1 1 side', 1, 1, ['+x']);
@@ -295,7 +301,7 @@ add('special', 'xHead', 'Brick special 1 × 1 headlight', 'Headlight', 1, 1, 3, 
   k.box(0, 0.78, 0, 3, 0, 1);
   k.box(0.78, 1, 0, 0.9, 0, 1);
   k.sideStud(0.78, 1.7, 0.5, [1, 0]);
-});
+}, { sideStuds: [[8, 7, 5, 0]], boxes: [[0, 8, 0, 12, 0, 10, 's']] }); // the stud sits in a recess
 // Relief on both long faces: a slightly narrower core with raised blocks.
 const relief = (rows, stagger) => (k, def) => {
   const { d } = def, rh = 3 / rows;
