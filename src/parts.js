@@ -326,7 +326,11 @@ add('special', 'xHead', 'Brick special 1 × 1 headlight', 'Headlight', 1, 1, 3, 
   k.box(0, 0.78, 0, 3, 0, 1);
   k.box(0.78, 1, 0, 0.9, 0, 1);
   k.sideStud(0.78, 1.7, 0.5, [1, 0]);
-}, { sideStuds: [[8, 7, 5, 0]], boxes: [[0, 8, 0, 12, 0, 10, 's']] }); // the stud sits in a recess
+}, {
+  // The stud sits in a recess, and is hollow: a bar goes in, through to the hole in the back.
+  sideStuds: [[8, 7, 5, 0]], clips: [[8, 7, 5, 0, 4]],
+  boxes: [[0, 8, 0, 5, 0, 10, 's'], [0, 8, 9, 12, 0, 10, 's'], [0, 8, 5, 9, 0, 3, 's'], [0, 8, 5, 9, 7, 10, 's']],
+});
 // Relief on both long faces: a slightly narrower core with raised blocks.
 const relief = (rows, stagger) => (k, def) => {
   const { d } = def, rh = 3 / rows;

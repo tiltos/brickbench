@@ -5,7 +5,7 @@ import * as store from './storage.js';
 
 const $ = (id) => document.getElementById(id);
 
-export function initUI({ game, sfx, themes, mat }) {
+export function initUI({ game, sfx, themes, mat, view }) {
   let color = 'red';
   let currentName = '';
   let toastTimer = 0;
@@ -307,6 +307,19 @@ export function initUI({ game, sfx, themes, mat }) {
     render();
   }
   colorBtn.onclick = () => openColors(pop.hidden);
+  // Eyedropper: the next click on a brick takes its colour.
+  $('color-drop').onclick = () => {
+    openColors(false);
+    toast('Click a brick to take its colour · Esc to cancel');
+    game.pickColor((id) => {
+      if (!id) { toast('No brick there'); return; }
+      setColor(id);
+      toast(COLORS[id].label);
+    });
+  };
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && game.dropper) { game.pickColor(null); toast('Colour pick cancelled'); }
+  });
   colorSearch.addEventListener('input', renderColors);
   made.onchange = renderColors;
   pop.addEventListener('keydown', (e) => {
@@ -348,6 +361,7 @@ export function initUI({ game, sfx, themes, mat }) {
       load.textContent = 'Load';
       load.onclick = () => {
         try {
+          game.mark();
           game.loadState(store.loadNamed(s.name));
           currentName = s.name;
           $('dlg-saves').close();
@@ -397,7 +411,9 @@ export function initUI({ game, sfx, themes, mat }) {
     e.target.value = '';
     if (!file) return;
     try {
-      game.loadState(JSON.parse(await file.text()));
+      const state = JSON.parse(await file.text());
+      game.mark();
+      game.loadState(state);
       currentName = file.name.replace(/\.brickbench\.json$|\.json$/i, '');
       toast(`Imported “${currentName}”`);
     } catch (err) {
@@ -409,6 +425,20 @@ export function initUI({ game, sfx, themes, mat }) {
   $('btn-sort').onclick = () => {
     const n = game.sortTray();
     toast(n > 0 ? `Sorted ${n} brick${n === 1 ? '' : 's'}` : n ? 'Too many different parts to lay out in the tray' : 'No loose bricks in the tray');
+  };
+  const undo = () => { if (!game.undo()) toast('Nothing to undo'); };
+  const redo = () => { if (!game.redo()) toast('Nothing to redo'); };
+  $('btn-undo').onclick = undo;
+  $('btn-redo').onclick = redo;
+  window.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'z' && e.key.toLowerCase() !== 'y') return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || document.querySelector('dialog[open]')) return;
+    e.preventDefault();
+    if (e.key.toLowerCase() === 'y' || e.shiftKey) redo(); else undo();
+  });
+  $('btn-mat').onclick = () => {
+    const n = game.clearMat();
+    toast(n ? `Moved ${n} stray brick${n === 1 ? '' : 's'} back to the tray` : 'No stray bricks to move');
   };
   $('btn-clear').onclick = async () => {
     if (await confirmDlg('Break down the build?', 'Every brick built on the mat goes back in the tray.', 'Break down')) {
@@ -426,8 +456,8 @@ export function initUI({ game, sfx, themes, mat }) {
     currentName = '';
     toast(said || msg);
   };
-  $('new-empty').onclick = () => fresh(() => game.empty(), 'Empty bench');
-  $('new-random').onclick = () => fresh(() => game.reset(), 'New bench');
+  $('new-empty').onclick = () => fresh(() => { game.mark(); game.empty(); }, 'Empty bench');
+  $('new-random').onclick = () => fresh(() => { game.mark(); game.reset(); }, 'New bench');
   $('new-list').onclick = () => $('list-input').click();
   $('list-input').onchange = async (e) => {
     const file = e.target.files[0];
@@ -437,6 +467,7 @@ export function initUI({ game, sfx, themes, mat }) {
       const { list, total, missing } = readBrickList(await file.text());
       if (!list.length) throw new Error(total ? 'None of the parts in that list are in the parts menu' : 'That list has no parts in it');
       fresh(() => {
+        game.mark();
         const n = game.fromList(list);
         const left = total - n;
         return `Added ${n} brick${n === 1 ? '' : 's'}` + (left ? `; ${left} not available here` : '');
@@ -504,7 +535,20 @@ export function initUI({ game, sfx, themes, mat }) {
     else if (k === '/') { e.preventDefault(); showPalette(true); search.focus(); search.select(); }
     else if (k === 'c') { showPalette(true); openColors(pop.hidden); e.preventDefault(); }
     else if (k === 'h') showHelp($('help').hidden);
+    else if (k === 'f') view.flip();
+    else if (k === '0') view.reset();
   });
+  $('btn-flip').onclick = () => view.flip();
+  $('btn-home').onclick = () => view.reset();
+
+  // The turning guide: on screen only while something is in hand. Its keys
+  // can be clicked as well as pressed.
+  const gimbal = $('gimbal');
+  setInterval(() => { if (gimbal.hidden === !!game.held) gimbal.hidden = !game.held; }, 120);
+  gimbal.querySelector('[data-turn="r"]').onclick = () => game.rotateHeld(1);
+  gimbal.querySelector('[data-turn="q"]').onclick = () => game.rotateHeld(-1);
+  gimbal.querySelector('[data-turn="t"]').onclick = () => game.tiltHeld(false);
+  gimbal.querySelector('[data-turn="g"]').onclick = () => game.tiltHeld(true);
 
   return {
     toast,

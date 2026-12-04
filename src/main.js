@@ -11,6 +11,7 @@ import { buildBench } from './bench.js';
 import { THEMES, DEFAULT_THEME, RETIRED } from './themes/index.js';
 import { disposeTree } from './themes/kit.js';
 import { Game } from './game.js';
+import { MAT } from './constants.js';
 import { Sfx } from './audio.js';
 import { initUI } from './ui.js';
 import { getAutosave, setAutosave, getThemeId, setThemeId, getPref, setPref } from './storage.js';
@@ -40,10 +41,10 @@ async function start() {
 
   // The far plane has to reach a city skyline and the far shore of a lake.
   const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 1, 120000);
-  camera.position.set(0, 46, 96);
+  camera.position.set(0, 34.5, 50); // close in over the mat, which about fills the width
 
   const controls = new OrbitControls(camera, canvas);
-  controls.target.set(0, 7, 0);
+  controls.target.set(0, 3, 6.5);
   controls.enableDamping = true;
   controls.dampingFactor = 0.09;
   controls.minDistance = 5;
@@ -52,6 +53,32 @@ async function start() {
   controls.maxPolarAngle = Math.PI * 0.82;
   controls.zoomToCursor = true;
   controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
+
+  // Swinging the view: back to where it starts, or round to the far side of
+  // the mat. The camera travels around the point it looks at; touching the
+  // view by hand takes over at once.
+  const HOME = { target: controls.target.clone(), offset: camera.position.clone().sub(controls.target) };
+  let swing = null;
+  const swingTo = (target, offset) => {
+    const from = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+    const to = new THREE.Spherical().setFromVector3(offset);
+    to.theta = from.theta + Math.atan2(Math.sin(to.theta - from.theta), Math.cos(to.theta - from.theta)); // the short way round
+    swing = { t: 0, from, to, t0: controls.target.clone(), t1: target.clone() };
+  };
+  const view = {
+    reset: () => swingTo(HOME.target, HOME.offset),
+    flip: () => {
+      // Half a turn about the middle of the mat, wherever the view has wandered to.
+      const here = swing ? swing.t1 : controls.target;
+      const from = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+      const to = swing ? swing.to.clone() : from.clone();
+      to.theta += Math.PI;
+      const target = new THREE.Vector3(2 * MAT.x - here.x, here.y, 2 * MAT.z - here.z);
+      swing = { t: 0, from, to, t0: controls.target.clone(), t1: target };
+    },
+  };
+  canvas.addEventListener('pointerdown', () => { swing = null; });
+  canvas.addEventListener('wheel', () => { swing = null; }, { passive: true });
 
   // ---------- post-processing: multisampled HDR target, bloom, tone mapping ----------
   const size = () => [Math.round(window.innerWidth * pixelRatio), Math.round(window.innerHeight * pixelRatio)];
@@ -183,7 +210,7 @@ async function start() {
   applyTheme(preview || getThemeId() || DEFAULT_THEME);
 
   ui = initUI({
-    game, sfx,
+    game, sfx, view,
     themes: {
       list: Object.entries(THEMES).map(([id, t]) => ({ id, label: t.label })),
       current: () => themeId,
@@ -229,6 +256,13 @@ async function start() {
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.1);
     game.update(dt);
+    if (swing) {
+      swing.t = Math.min(1, swing.t + dt / 0.55);
+      const k = swing.t * swing.t * (3 - 2 * swing.t), mix = (a, b) => a + (b - a) * k;
+      controls.target.lerpVectors(swing.t0, swing.t1, k);
+      camera.position.setFromSpherical(new THREE.Spherical(mix(swing.from.radius, swing.to.radius), mix(swing.from.phi, swing.to.phi), mix(swing.from.theta, swing.to.theta))).add(controls.target);
+      if (swing.t >= 1) swing = null;
+    }
     controls.update();
     // Keep the view anchored around the desk.
     const t = controls.target;

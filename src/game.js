@@ -191,6 +191,8 @@ export class Game {
     this.meshes = [];
     this.builtMeshes = [];
     this.clumps = new Set();
+    this.undos = [];
+    this.redos = [];
     this.built = {
       grid: new Grid(),
       bricks: new Set(),
@@ -398,6 +400,7 @@ export class Game {
   // Drop a new brick into the tray.
   spawn(type, color) {
     if (!PARTS[type] || !COLORS[color]) return null;
+    this.mark();
     const brick = this._create(type, color);
     // Big parts would not fit in the tray, so they land in front of the mat.
     const big = Math.max(brick.def.w, brick.def.d) > 8;
@@ -417,6 +420,7 @@ export class Game {
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const pos = this.raycaster.ray.intersectPlane(this.hoverPlane, new THREE.Vector3())
       || new THREE.Vector3(0, HOVER_Y, 0);
+    this.mark();
     const brick = this._create(type, color);
     this._single(brick, pos, new THREE.Quaternion());
     this._pickUp(brick, true);
@@ -478,6 +482,7 @@ export class Game {
   // Take every assembly apart and send its bricks back to the tray.
   clearBuild() {
     this._cancelHeld();
+    this.mark();
     this._setHover(null);
     const list = [...this.built.bricks];
     for (const c of [...this.clumps]) {
@@ -493,11 +498,42 @@ export class Game {
     this._changed();
   }
 
+  // Tip every stray brick back into the tray: the ones pressed onto the mat
+  // on their own, joined to nothing, and the loose ones lying outside the
+  // tray. Anything of two or more bricks stays, pressed down or loose.
+  // Returns how many were moved.
+  clearMat() {
+    this._cancelHeld();
+    this.mark();
+    this._setHover(null);
+    const T = BRICK_TRAY, list = [];
+    for (const b of this.built.bricks) {
+      let joined = false;
+      this.built.grid.neighbours(b, () => { joined = true; });
+      if (!joined) list.push(b);
+    }
+    const alone = list.length;
+    for (const c of this.clumps) {
+      if (c.bricks.size !== 1) continue;
+      const [b] = c.bricks, p = b.mesh.position;
+      if (Math.abs(p.x - T.x) < T.w / 2 && Math.abs(p.z - T.z) < T.d / 2) continue;
+      list.push(b);
+    }
+    list.forEach((b, i) => {
+      if (i < alone) this._detach(b); else this._dissolve(b.clump);
+      this._single(b, this._traySlot(i, 1), this._randomQuat());
+    });
+    if (alone) this._refreshBuilt();
+    if (list.length) this._changed();
+    return list.length;
+  }
+
   // Lay the loose bricks in the tray out in rows: by kind, then size, then
   // colour. Identical parts are piled up, only as high as it takes for
   // everything to fit. Returns how many were sorted, or -1 if they cannot fit.
   sortTray() {
     this._cancelHeld();
+    this.mark();
     this._setHover(null);
     const T = BRICK_TRAY, edge = 0.6 + 0.35, floor = 0.4;
     const x0 = T.x - T.w / 2 + edge, x1 = T.x + T.w / 2 - edge;
@@ -617,11 +653,12 @@ export class Game {
 
   // Every built brick still joined to the mat when `skip` is taken away.
   _anchored(skip) {
+    const out = skip instanceof Set ? (b) => skip.has(b) : (b) => b === skip;
     const seen = new Set(), queue = [];
-    for (const b of this.built.bricks) if (b !== skip && this._grounded(b)) { seen.add(b); queue.push(b); }
+    for (const b of this.built.bricks) if (!out(b) && this._grounded(b)) { seen.add(b); queue.push(b); }
     while (queue.length) {
       this.built.grid.neighbours(queue.pop(), (o) => {
-        if (o !== skip && !seen.has(o)) { seen.add(o); queue.push(o); }
+        if (!out(o) && !seen.has(o)) { seen.add(o); queue.push(o); }
       });
     }
     return seen;
@@ -668,8 +705,21 @@ export class Game {
   // from the top. `single` takes just the one brick.
   _pickSet(brick, single) {
     if (brick.state === 'built') {
-      if (single) return [brick];
+      if (single === true) return [brick];
       const grid = this.built.grid, X = T(brick.gx), Z = T(brick.gz);
+      if (single === 'above') {
+        // The brick, whatever stands on it, on up to the top; and with them
+        // anything that would be left hanging in the air.
+        const up = new Set([brick]), queue = [brick];
+        while (queue.length) {
+          const b = queue.pop();
+          grid.neighbours(b, (o) => { if (!up.has(o) && o.gy > b.gy) { up.add(o); queue.push(o); } });
+        }
+        const keep = this._anchored(up);
+        const out = [...up];
+        for (const b of this.built.bricks) if (!up.has(b) && !keep.has(b)) out.push(b);
+        return out;
+      }
       const covered = frame(brick.def, brick.rot).studs.some(([x, y, z, d]) => {
         const o = grid.socks.get(key4(X + x, brick.gy + y, Z + z, d));
         return o && o !== brick;
@@ -684,10 +734,47 @@ export class Game {
       for (const b of this.built.bricks) if (b !== brick && !keep.has(b)) out.push(b);
       return out;
     }
-    return single || !brick.clump ? [brick] : [...brick.clump.bricks];
+    return single === true || !brick.clump ? [brick] : [...brick.clump.bricks];
   }
 
+  // The next click on a brick hands its colour to `done` instead of picking
+  // the brick up (null if the click misses). pickColor(null) calls it off.
+  pickColor(done) {
+    this._cancelHeld();
+    this.dropper = done || null;
+  }
+
+  // Undo. The bench is noted down just before each thing the user does (a
+  // brick picked up, a button pressed), while it is still at rest; undo puts
+  // the last note back, and redo the one undo replaced.
+  mark() {
+    const now = performance.now();
+    if (this._restoring || now - (this._markAt || 0) < 50) return; // one note per action
+    this._markAt = now;
+    const s = this.getState();
+    delete s.savedAt;
+    const json = JSON.stringify(s);
+    if (this.undos[this.undos.length - 1] === json) return;
+    this.undos.push(json);
+    if (this.undos.length > 60) this.undos.shift();
+    this.redos.length = 0;
+  }
+
+  _restore(from, to) {
+    if (!from.length) return false;
+    const s = this.getState();
+    delete s.savedAt;
+    to.push(JSON.stringify(s));
+    this._restoring = true;
+    try { this.loadState(JSON.parse(from.pop())); } finally { this._restoring = false; }
+    return true;
+  }
+
+  undo() { return this._restore(this.undos, this.redos); }
+  redo() { return this._restore(this.redos, this.undos); }
+
   _pickUp(brick, single, at) {
+    this.mark();
     const set = this._pickSet(brick, single);
     const quat = new THREE.Quaternion();
     let rot = brick.rot;
@@ -1095,13 +1182,19 @@ export class Game {
     const r = this.dom.getBoundingClientRect();
     this.pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     this.pointerDirty = true;
-    this._setShift(e.shiftKey);
+    this._setShift(e.shiftKey, e.altKey);
   }
 
-  _setShift(on) {
-    if (on === this.shift) return;
+  // Shift takes one brick; Alt takes a brick and everything standing on it.
+  _setShift(on, alt = this.alt) {
+    if (on === this.shift && alt === this.alt) return;
     this.shift = on;
+    this.alt = alt;
     if (this.hover) this._setHover(this.hover);
+  }
+
+  _pickMode() {
+    return this.shift ? true : this.alt ? 'above' : false;
   }
 
   _pickAt() {
@@ -1116,6 +1209,16 @@ export class Game {
       this.buttons = e.buttons;
       this._setPointer(e);
       if (e.button !== 0) return;
+      // The eyedropper: this click reads a brick's colour and does nothing else.
+      if (this.dropper) {
+        const done = this.dropper;
+        this.dropper = null;
+        this.raycaster.setFromCamera(this.pointer, this.camera);
+        const hit = this.raycaster.intersectObjects(this.meshes, false)[0];
+        this.press = { placed: true };
+        done(hit ? hit.object.userData.brick.color : null);
+        return;
+      }
       if (this.held) {
         this._release();
         this.press = { placed: true };
@@ -1126,7 +1229,7 @@ export class Game {
       const brick = hit ? hit.object.userData.brick : null;
       if (brick) {
         // Ctrl: hold it by the spot that was clicked, not by its middle.
-        this._pickUp(brick, e.shiftKey, e.ctrlKey || e.metaKey ? hit.point : null);
+        this._pickUp(brick, e.shiftKey ? true : e.altKey ? 'above' : false, e.ctrlKey || e.metaKey ? hit.point : null);
         this.press = { x: e.clientX, y: e.clientY, moved: false, picked: true };
       } else {
         this.press = null;
@@ -1153,9 +1256,14 @@ export class Game {
 
     this.dom.addEventListener('contextmenu', (e) => e.preventDefault());
 
-    window.addEventListener('keyup', (e) => { if (e.key === 'Shift') this._setShift(false); });
+    window.addEventListener('keyup', (e) => {
+      if (e.key === 'Shift') this._setShift(false);
+      if (e.key === 'Alt') { this._setShift(this.shift, false); e.preventDefault(); } // or the browser's menu takes the keyboard
+    });
+    window.addEventListener('blur', () => this._setShift(false, false));
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Shift') this._setShift(true);
+      if (e.key === 'Alt') { this._setShift(this.shift, true); e.preventDefault(); }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (!this.held) return;
       const k = e.key.toLowerCase();
@@ -1171,7 +1279,7 @@ export class Game {
   // Lights up everything that would come away with the brick under the cursor.
   _setHover(brick) {
     this.hover = brick;
-    this.hoverSet = brick ? this._pickSet(brick, this.shift).slice(0, 400) : [];
+    this.hoverSet = brick ? this._pickSet(brick, this._pickMode()).slice(0, 400) : [];
     while (this.hoverMeshes.length < this.hoverSet.length) {
       const m = new THREE.Mesh(new THREE.BufferGeometry(), this.hoverMat);
       m.matrixAutoUpdate = false;
@@ -1237,7 +1345,7 @@ export class Game {
         m.matrix.copy(b.mesh.matrixWorld);
         m.matrixWorld.copy(b.mesh.matrixWorld);
       });
-      this.dom.style.cursor = this.hover ? 'grab' : '';
+      this.dom.style.cursor = this.dropper ? 'crosshair' : this.hover ? 'grab' : '';
     }
   }
 

@@ -40,8 +40,15 @@
       <button id="btn-import" title="Load a creation file">Import</button>
       <span class="sep"></span>
       <button id="btn-sort" title="Lay the loose bricks in the tray out in order: by kind, size and colour">Sort tray</button>
+      <button id="btn-mat" title="Tip the stray bricks back into the tray: single bricks on the mat joined to nothing, and loose ones on the desk. Anything built from two or more stays">Clear mat</button>
       <button id="btn-clear" title="Take the build apart and return its bricks to the tray">Break down</button>
       <button id="btn-reset" title="Start over: empty, a random selection, or the bricks in a parts list">New bench</button>
+      <span class="sep"></span>
+      <button id="btn-flip" class="icon" title="Swing round to the other side of the mat (F)" aria-label="View from the other side">⇄</button>
+      <button id="btn-home" class="icon" title="Put the view back where it started (0)" aria-label="Reset the view">⌂</button>
+      <span class="sep"></span>
+      <button id="btn-undo" class="icon" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+      <button id="btn-redo" class="icon" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
       <span class="sep"></span>
       <button id="btn-sound" class="icon" title="Toggle sound" aria-pressed="true">♪</button>
       <button id="btn-palette" class="icon" title="Show or hide the parts (B)" aria-pressed="true">▦</button>
@@ -57,20 +64,48 @@
       <dl>
         <dt>Click a brick</dt><dd>Pick up the whole assembly it belongs to — click again to put it down. A brick with nothing on top comes off by itself</dd>
         <dt><kbd>Shift</kbd>-click a brick</dt><dd>Take just that one brick</dd>
+        <dt><kbd>Alt</kbd>-click a brick</dt><dd>Take that brick and everything standing on it</dd>
         <dt><kbd>Ctrl</kbd>-click a brick</dt><dd>Hold it by the spot you clicked instead of its middle, to line a corner up with the build</dd>
         <dt>Drag a brick</dt><dd>Carry and drop in one motion</dd>
         <dt><kbd>R</kbd> / <kbd>Q</kbd></dt><dd>Turn what you're holding</dd>
         <dt><kbd>T</kbd> / <kbd>G</kbd></dt><dd>Tip it over backwards / sideways, to build onto studs on the side of a brick</dd>
         <dt><kbd>Del</kbd></dt><dd>Bin what you're holding</dd>
         <dt><kbd>Esc</kbd></dt><dd>Let go</dd>
+        <dt><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></dt><dd>Undo / redo</dd>
         <dt>Drag the desk / right-drag</dt><dd>Look around — keep dragging up to tilt the view upward</dd>
         <dt>Click / drag a part</dt><dd>Tip one into the tray, or drag it straight onto the build</dd>
         <dt><kbd>B</kbd> / <kbd>H</kbd></dt><dd>Show or hide the parts / these controls</dd>
         <dt><kbd>/</kbd> / <kbd>C</kbd></dt><dd>Search the parts / choose a colour</dd>
         <dt>Scroll</dt><dd>Zoom</dd>
+        <dt><kbd>F</kbd> / <kbd>0</kbd></dt><dd>Swing round to the other side of the mat / put the view back</dd>
         <dt><kbd>Shift</kbd>-drag / middle-drag</dt><dd>Slide the view</dd>
       </dl>
       <p>A glowing ghost shows where a brick will click on. Anywhere else, it drops loose and stays assembled. Pins and axles push down into Technic beam holes. A round 1 × 1 also presses in between four studs: point at the gap. Bars snap into clips and bar holes, and clips onto bars and handles: turn them to run the same way first. A build tipped over (<kbd>T</kbd> / <kbd>G</kbd>) stands on the mat where you put it, and you can keep building onto its studs.</p>
+    </aside>
+
+    <aside id="gimbal" class="panel gimbal" hidden aria-label="Turning what you are holding">
+      <svg viewBox="0 0 132 132" aria-hidden="true">
+        <defs>
+          <marker id="gm-y" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#58c26a" /></marker>
+          <marker id="gm-x" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#e8584e" /></marker>
+          <marker id="gm-z" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#4f9bea" /></marker>
+        </defs>
+        <!-- turn, about the upright axis -->
+        <path d="M24 66 A42 13 0 0 0 108 66" fill="none" stroke="#58c26a" stroke-width="2.4" marker-start="url(#gm-y)" marker-end="url(#gm-y)" />
+        <path d="M24 66 A42 13 0 0 1 108 66" fill="none" stroke="#58c26a" stroke-width="1.2" stroke-dasharray="2 4" opacity="0.55" />
+        <!-- tip over backwards, about the axis running left to right -->
+        <path d="M66 108 A13 42 0 0 0 66 24" fill="none" stroke="#e8584e" stroke-width="2.4" marker-end="url(#gm-x)" />
+        <path d="M66 108 A13 42 0 0 1 66 24" fill="none" stroke="#e8584e" stroke-width="1.2" stroke-dasharray="2 4" opacity="0.55" />
+        <!-- tip over sideways, about the axis running away from you -->
+        <path d="M36.3 36.3 A42 42 0 0 1 95.7 36.3" fill="none" stroke="#4f9bea" stroke-width="2.4" marker-end="url(#gm-z)" />
+        <circle cx="66" cy="66" r="42" fill="none" stroke="#4f9bea" stroke-width="1.2" stroke-dasharray="2 4" opacity="0.4" />
+        <circle cx="66" cy="66" r="3" fill="currentColor" opacity="0.7" />
+      </svg>
+      <button class="key" data-turn="q" style="left: 2px; top: 66px" title="Turn it the other way (Q)">Q</button>
+      <button class="key" data-turn="r" style="left: 104px; top: 66px" title="Turn it (R)">R</button>
+      <button class="key" data-turn="t" style="left: 53px; top: 2px" title="Tip it over backwards (T)">T</button>
+      <button class="key" data-turn="g" style="left: 100px; top: 22px" title="Tip it over sideways (G)">G</button>
+      <p><b style="color:#58c26a">R</b> / <b style="color:#58c26a">Q</b> turn · <b style="color:#e8584e">T</b> tip back · <b style="color:#4f9bea">G</b> tip sideways</p>
     </aside>
 
     <section id="palette" class="panel palette">
@@ -89,6 +124,7 @@
       <div id="color-pop" class="color-pop" role="dialog" aria-label="Colours" hidden>
         <div class="color-pop-head">
           <input id="color-search" class="search" type="search" placeholder="Search colours — sand green, trans, pearl…" aria-label="Search colours" autocomplete="off" />
+          <button id="color-drop" class="drop" title="Take the colour of a brick on the bench: click this, then the brick"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M11.2 1.3a2.2 2.2 0 0 1 3.5 2.6l-2 2.6.7.7-1.3 1.3-.8-.8-5.6 5.6-2.6.9-.9.9-.9-.9.9-.9.9-2.6 5.6-5.6-.8-.8 1.3-1.3.7.7z" fill="currentColor" /></svg> Pick from a brick</button>
           <label class="check" title="Show only the colours this part was really made in"><input id="color-made" type="checkbox" /> <span id="color-made-part">Made in this part</span></label>
         </div>
         <div id="color-list" class="color-list"></div>
