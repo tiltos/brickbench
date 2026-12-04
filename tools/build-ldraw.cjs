@@ -5,6 +5,8 @@
 //   npm run ldraw                      rebuild every part already converted
 //   npm run ldraw -- --remove <part>   go back to the hand-built shape
 //   npm run ldraw -- --list            what is converted
+//   npm run ldraw -- --audit           compare every part in the catalogue with
+//                                      its LDraw file and report what differs
 //
 // <part> is a Brickbench part id (tsIngot) or a catalogue part number (99563).
 // Options, remembered per part in tools/ldraw-parts.json:
@@ -43,11 +45,22 @@ const SHADOW = path.join(__dirname, 'ldraw-shadow');
 const LDU = 0.04;       // cm: 20 to a stud, 8 to a plate, 2 to a tick
 const SMOOTH = Math.cos((35 * Math.PI) / 180); // faces meeting flatter than this shade as one curve
 const SOFT = 0.6;       // LDraw units: how far in from a sharp outside edge the shading is rounded off
-// Studs the bench draws itself when they point up. Other stud files (tubes and
-// rods on the underside) are part of the shape and are kept.
-const TOP_STUD = /^stud(2|2a|6|6a|el|p01)?\.dat$/;
+// LDraw's stud files, told apart by their titles: 'solid' ones the bench draws
+// itself when they point up; 'open' ones (hollow or cut away) are studs too but
+// keep LDraw's shape; the rest (tubes and pegs on the underside) are just part
+// of the body.
+const studKinds = new Map();
+function studKind(base) {
+  if (!base.startsWith('stud')) return null;
+  if (!studKinds.has(base)) {
+    const title = (load(base)[0] || []).slice(1).join(' ');
+    studKinds.set(base, !/^Stud/.test(title) || /Tube|Underside|Duplo|Quatro|Scala|Extension/.test(title) ? null
+      : /Open|Truncated|Hollow/.test(title) ? 'open' : 'solid');
+  }
+  return studKinds.get(base);
+}
 
-const FLAGS = ['list', 'ok'];
+const FLAGS = ['list', 'ok', 'audit'];
 const args = process.argv.slice(2), opt = {}, words = [];
 for (let i = 0; i < args.length; i++) {
   if (!args[i].startsWith('--')) words.push(args[i]);
@@ -100,8 +113,9 @@ const ROLL = [0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1]; // a quarter turn about z
 
 // Flattens a file and everything it refers to into triangles wound
 // anticlockwise seen from outside, each [a, b, c, isStud]. Upright studs are
-// left out and their places noted in `tops`; studs facing any other way stay
-// in the mesh and are noted in `sides` as [x, y, z, dx, dy, dz].
+// noted in `tops` as [x, y, z, open]: solid ones are left out of the mesh,
+// open ones kept. Studs facing any other way stay in the mesh and are noted in
+// `sides` as [x, y, z, dx, dy, dz].
 function flatten(name, m, invert, tris, tops, sides, stud) {
   let cw = false, next = false;
   for (const t of load(name)) {
@@ -113,10 +127,14 @@ function flatten(name, m, invert, tris, tops, sides, stud) {
     }
     if (t[0] === '1') {
       const sub = t.slice(14).join(' '), base = path.basename(clean(sub));
-      const sm = mul(m, t.slice(2, 14).map(Number)), top = TOP_STUD.test(base);
+      const sm = mul(m, t.slice(2, 14).map(Number)), kind = studKind(base), top = !!kind;
       // An upright stud: its own up (LDraw -y) still points straight up.
-      if (top && sm[7] > 0 && Math.abs(sm[4]) < 1e-6 && Math.abs(sm[10]) < 1e-6) tops.push([sm[0], sm[1], sm[2]]);
-      else {
+      if (top && sm[7] > 0 && Math.abs(sm[4]) < 1e-6 && Math.abs(sm[10]) < 1e-6) {
+        const at = [sm[0], sm[1], sm[2], kind === 'open'];
+        tops.push(at);
+        if (kind === 'open') flatten(sub, sm, invert !== next, tris, tops, sides, true);
+        else { at.tris = []; flatten(sub, sm, invert !== next, at.tris, [], [], true); } // put back if the bench has no stud there
+      } else {
         if (top) { const l = Math.hypot(sm[4], sm[7], sm[10]) || 1; sides.push([sm[0], sm[1], sm[2], -sm[4] / l, -sm[7] / l, -sm[10] / l]); }
         flatten(sub, sm, invert !== next, tris, tops, sides, stud || top);
       }
@@ -191,7 +209,7 @@ function snaps(name, m, out, depth = 0) {
 
 // One part: its triangles in cm, laid over the bench's part (footprint centred
 // on the origin, underside on y = 0). Returns the mesh and what to tell the user.
-function bake(def, entry) {
+function bake(def, entry, dry) {
   let m0 = IDENT;
   for (let i = 0; i < (entry.tip || 0); i++) m0 = mul(TIP, m0);
   for (let i = 0; i < (entry.roll || 0); i++) m0 = mul(ROLL, m0);
@@ -259,6 +277,15 @@ function bake(def, entry) {
   }
   const { k: turn, t: off, b } = best;
   for (const t of tris) for (let i = 0; i < 3; i++) { spin(t[i], turn); for (let a = 0; a < 3; a++) t[i][a] += off[a]; }
+  // A solid stud the recipe has no stud for (inside a crate, between grid
+  // cells) is only there to be looked at: it goes back into the mesh.
+  for (const p of tops) {
+    if (p[3]) continue;
+    const q = spin(p.slice(0, 3), turn).map((v, a) => v + off[a]);
+    if (want.some((w) => same(q, w))) continue;
+    for (const t of p.tris) for (let i = 0; i < 3; i++) { over(t[i]); spin(t[i], turn); for (let a = 0; a < 3; a++) t[i][a] += off[a]; }
+    tris.push(...p.tris);
+  }
 
   // Bars and clips, carried through the same moves and written the way the
   // recipe counts: [x, y, z, axis, length] in ticks from the part's low corner.
@@ -283,7 +310,7 @@ function bake(def, entry) {
   const size = [(b.hi[0] - b.lo[0]) / 20, (b.hi[1] - b.lo[1]) / 8, (b.hi[2] - b.lo[2]) / 20], top = (b.hi[1] + off[1]) / 8, low = (b.lo[1] + off[1]) / 8;
   if (byStuds && (best.tops < tops.length || tops.length !== want.length)) {
     checks.push(`the mesh has ${tops.length} stud${tops.length === 1 ? '' : 's'} on top and the recipe ${want.length}; ${best.tops} line up. The recipe's studs need correcting`);
-  } else if (tops.length !== want.length) {
+  } else if (tops.length !== want.length && !(entry.ok && !want.length)) { // --ok: studs that are only for show
     checks.push(`the mesh has ${tops.length} studs on top and the recipe ${want.length}. The recipe's studs need correcting`);
   }
   if (byStuds && wantSides.length && sides.length !== wantSides.length) {
@@ -298,6 +325,23 @@ function bake(def, entry) {
   }
   if (def.glass) notes.push('the part has a glass section, so it keeps its hand-built shape');
   if (askew) notes.push(`${askew} bar or clip point${askew === 1 ? ' sits' : 's sit'} at an angle the bench cannot use and ${askew === 1 ? 'was' : 'were'} left out`);
+
+  // Open studs stay as LDraw has them, so the bench must not draw its own there.
+  const own = [];
+  for (const p of tops) if (p[3]) { const q = spin(p.slice(0, 3), turn); own.push(+((q[0] + off[0]) * LDU).toFixed(3), +((q[2] + off[2]) * LDU).toFixed(3)); }
+  // LDraw's studs the way a recipe writes them: top studs as [i, j, height in
+  // ticks], side studs as [x, y, z, direction] in ticks from the low corner.
+  const r2 = (v) => +v.toFixed(2);
+  const studsAt = tops.map((p) => { const q = spin(p.slice(0, 3), turn); return [r2((q[0] + off[0] + hx) / 20 - 0.5), r2((q[2] + off[2] + hz) / 20 - 0.5), r2((q[1] + off[1]) / 2)]; })
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const sidesAt = sides.map((o) => {
+    const p = spin(o.slice(0, 3), turn), n = spin(o.slice(3), turn);
+    const d = Object.keys(AXIS).find((k) => AXIS[k][0] * n[0] + AXIS[k][1] * n[1] + AXIS[k][2] * n[2] > 0.9);
+    return [r2((p[0] + off[0] + hx) / 2), r2((p[1] + off[1]) / 2), r2((p[2] + off[2] + hz) / 2), d === undefined ? '?' : +d];
+  });
+  const box = [0, 1, 2].map((a) => [r2((b.lo[a] + off[a] + [hx, 0, hz][a]) / 2), r2((b.hi[a] + off[a] + [hx, 0, hz][a]) / 2)]);
+  const info = { tops: tops.length, open: own.length / 2, sides: sides.length, wantSides: wantSides.length, joints, checks, notes, turn, studsAt, sidesAt, box };
+  if (dry) return info;
 
   // Face normals, then a normal per corner blended across neighbouring faces
   // that meet at a shallow angle.
@@ -421,7 +465,7 @@ function bake(def, entry) {
       }
     }
   }
-  return { mesh: { p: P, n: N, t: T }, joints, turn, checks, notes, tris: T.length / 6, how: byStuds ? 'lined up by its studs' : off[0] || off[2] ? 'centred' : 'at its LDraw origin' };
+  return { ...info, mesh: { p: P, n: N, t: T, s: own }, tris: T.length / 6, how: byStuds ? 'lined up by its studs' : off[0] || off[2] ? 'centred' : 'at its LDraw origin' };
 }
 
 (async () => {
@@ -444,6 +488,43 @@ function bake(def, entry) {
     return hits[0];
   };
 
+  if (opt.audit) {
+    // Every part with a catalogue number, laid against its LDraw file exactly
+    // as a conversion would be, without writing anything.
+    needLib();
+    const shadow = fs.existsSync(SHADOW), rows = [], missing = [], none = [];
+    let fine = 0;
+    for (const id of Object.keys(PARTS).sort()) {
+      const def = PARTS[id], entry = list[id] || { num: String(PART_NUMS[id] || '') };
+      if (!entry.num) { none.push(id); continue; }
+      if (!find(entry.num + '.dat')) { missing.push(`${id} (${entry.num})`); continue; }
+      let r;
+      try { r = bake(def, entry, true); } catch (e) { rows.push([id, entry.num, ['could not be read: ' + e.message]]); continue; }
+      const said = r.checks.filter((c) => !c.startsWith('if that is how'));
+      if (r.sides !== r.wantSides && !said.some((c) => c.includes('on its sides'))) said.push(`the mesh has ${r.sides} studs on its sides and the recipe ${r.wantSides}`);
+      if (r.open && !list[id]) said.push(`${r.open} of its top studs ${r.open === 1 ? 'is' : 'are'} hollow; the bench draws ${r.open === 1 ? 'it' : 'them'} solid until the part is converted`);
+      if (r.sides && !list[id] && !said.length) said.push('its side studs are drawn by hand; converting gives LDraw\'s');
+      for (const k of ['bars', 'clips']) {
+        const have = (def[k] || []).length, there = r.joints[k].length;
+        if (shadow && there !== have) said.push(`the shadow library gives it ${there} ${k.slice(0, -1)} point${there === 1 ? '' : 's'} and the bench has ${have}` + (list[id] ? '' : ' (converting it picks them up; it then needs boxes of type b / c)'));
+      }
+      // What LDraw has, in the recipe's own terms, to correct the recipe from.
+      if (said.some((c) => /studs? on top|on its sides/.test(c))) {
+        if (r.studsAt.length) said.push('LDraw top studs [i, j, ticks up]: ' + JSON.stringify(r.studsAt));
+        if (r.sidesAt.length) said.push('LDraw side studs [x, y, z, dir] in ticks: ' + JSON.stringify(r.sidesAt));
+      }
+      if (said.some((c) => /footprint|its top is/.test(c))) said.push('LDraw body in ticks from the low corner, x y z: ' + JSON.stringify(r.box));
+      if (said.length) rows.push([id, entry.num, said]); else fine++;
+    }
+    for (const [id, num, said] of rows) {
+      console.log(`${id} (${num})${list[id] ? ' [converted]' : ''} — ${PARTS[id].label}`);
+      for (const s of said) console.log('   ' + s);
+    }
+    if (missing.length) console.log(`\nNo LDraw file of that number (${missing.length}): ${missing.join(', ')}`);
+    if (none.length) console.log(`\nNo catalogue number (${none.length}): ${none.join(', ')}`);
+    console.log(`\n${fine} parts agree with LDraw, ${rows.length} differ` + (shadow ? '' : '. tools/ldraw-shadow not found, so bars and clips were not compared') + '.');
+    return;
+  }
   if (opt.remove) {
     const id = idOf(opt.remove);
     if (!list[id]) fail(id + ' is not converted.');
@@ -471,7 +552,7 @@ function bake(def, entry) {
   for (const id of Object.keys(list).sort()) {
     if (!PARTS[id]) { console.log(`${id}: no such part any more, skipped`); continue; }
     const r = bake(PARTS[id], list[id]);
-    out.push(`  ${id}: { p: [${r.mesh.p}], n: [${r.mesh.n}], t: [${r.mesh.t}] },`);
+    out.push(`  ${id}: { p: [${r.mesh.p}], n: [${r.mesh.n}], t: [${r.mesh.t}]${r.mesh.s.length ? `, s: [${r.mesh.s}]` : ''} },`);
     if (r.checks.length) flagged++;
     const has = ['bars', 'clips'].filter((k) => r.joints[k].length);
     if (has.length) joined.push(`  ${id}: { ${has.map((k) => `${k}: ${JSON.stringify(r.joints[k])}`).join(', ')} },`);
@@ -486,7 +567,8 @@ function bake(def, entry) {
   fs.writeFileSync(path.join(root, 'src', 'ldraw.js'), `// Generated by tools/build-ldraw.cjs — do not edit.
 // Meshes from the LDraw parts library (https://www.ldraw.org), CC BY 4.0,
 // keyed by part id. p: corner positions in cm (underside on y = 0, footprint
-// centred), n: normals, t: triangles as position, normal index pairs.
+// centred), n: normals, t: triangles as position, normal index pairs,
+// s: x, z of the studs the mesh already has (open ones), which the bench skips.
 export const LDRAW = {
 ${out.join('\n')}
 };

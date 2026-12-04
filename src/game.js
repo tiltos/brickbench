@@ -17,6 +17,9 @@ const key4 = (x, y, z, d) => `${x},${y},${z},${d}`;
 // Bricks keep gx / gz in studs, in steps of a tenth for ones lying on a side;
 // T turns that into whole ticks.
 const T = (v) => Math.round(v * 10);
+// A stretch of floor (in ticks) that lies wholly on the mat.
+const overMat = (x0, x1, z0, z1) => onGrid(Math.floor(x0 / 10 + 1e-6), Math.floor(z0 / 10 + 1e-6))
+  && onGrid(Math.ceil(x1 / 10 - 1e-6) - 1, Math.ceil(z1 / 10 - 1e-6) - 1);
 const cellOf = (t) => Math.floor(t / 10);
 const eachCell = (x0, x1, z0, z1, fn) => {
   for (let cx = cellOf(x0); cx <= cellOf(x1 - 1); cx++) for (let cz = cellOf(z0); cz <= cellOf(z1 - 1); cz++) fn(key2(cx, cz));
@@ -585,10 +588,15 @@ export class Game {
     else { b.anim = null; b.mesh.position.copy(pos); }
   }
 
-  // Pressed onto the mat's own grid.
+  // Pressed onto the mat's own grid, or (tipped over) standing on it.
   _grounded(b) {
     if (b.gy > 0) return false;
     const X = T(b.gx), Z = T(b.gz);
+    if (b.rot >= 4) {
+      for (const [x0, x1, y0, , z0, z1] of frame(b.def, b.rot).boxes) {
+        if (b.gy + y0 === 0 && overMat(X + x0, X + x1, Z + z0, Z + z1)) return true;
+      }
+    }
     for (const [x, y, z, d] of frame(b.def, b.rot).socks) {
       if (d === UP_DIR && b.gy + y === 0 && onMat(X + x, Z + z)) return true;
     }
@@ -667,11 +675,13 @@ export class Game {
     return single || !brick.clump ? [brick] : [...brick.clump.bricks];
   }
 
-  _pickUp(brick, single) {
+  _pickUp(brick, single, at) {
     const set = this._pickSet(brick, single);
     const quat = new THREE.Quaternion();
     let rot = brick.rot;
     brick.mesh.updateMatrixWorld();
+    // Where on the brick it was taken hold of, in the brick's own frame.
+    const grab = at ? brick.mesh.worldToLocal(at.clone()) : null;
     const pos = brick.mesh.position.clone();
     if (brick.state === 'built') {
       for (const b of set) this._detach(b);
@@ -698,7 +708,7 @@ export class Game {
     }
     this._wakeAll();
     this.held = {
-      anchor: brick, bricks: set, rel, a0: brick.rot, rot, snap: null, shapes: {},
+      anchor: brick, bricks: set, rel, a0: brick.rot, rot, snap: null, shapes: {}, grab,
       pos, quat, target: pos.clone(), vel: new THREE.Vector3(),
     };
     this._buildGhost();
@@ -780,6 +790,22 @@ export class Game {
     }
     for (const [dx, dy, dz, d] of s.studs) if (g.socks.has(key4(x + dx, y + dy, z + dz, d))) return true;
     return false;
+  }
+
+  // Tipped over and stood on the mat: nothing clicks in, but it stays where it
+  // is put and can be built onto, so a wall made flat can be stood up.
+  _restJoin(s, x, y, z) {
+    if (y + s.minY !== 0) return false;
+    let stands = false;
+    for (const m of s.members) {
+      if (m.rot < 4) continue;
+      for (const [x0, x1, y0, , z0, z1] of frame(m.b.def, m.rot).boxes) {
+        if (y + m.dy + y0 !== 0) continue;
+        if (!overMat(x + m.dx + x0, x + m.dx + x1, z + m.dz + z0, z + m.dz + z1)) return false;
+        stands = true;
+      }
+    }
+    return stands;
   }
 
   // Held by a pin or axle running through a hole.
@@ -866,6 +892,13 @@ export class Game {
     return null;
   }
 
+  // Held off-centre (Ctrl-click): how far the spot that was grabbed is from the
+  // anchor brick's own origin, in the world, once turned to the current facing.
+  _grabOffset() {
+    const h = this.held;
+    return h.grab.clone().applyQuaternion(h.anchor.lq).applyQuaternion(QUAT[MUL[h.rot][INV[h.a0]]]);
+  }
+
   _computeSnap(hit) {
     const h = this.held;
     const s = this._shape(h.rot);
@@ -883,7 +916,13 @@ export class Game {
       side = hit.point.y < top - 1e-3; // above that it's the side of a stud
     }
     const px = hit.point.x + n.x * 0.02, py = hit.point.y + n.y * 0.02, pz = hit.point.z + n.z * 0.02;
-    const lx = (px - BASE_ORIGIN.x) / P, lz = (pz - BASE_ORIGIN.z) / P;
+    let lx = (px - BASE_ORIGIN.x) / P, lz = (pz - BASE_ORIGIN.z) / P;
+    if (h.grab) {
+      // Put the grabbed spot under the cursor instead of the middle of the brick.
+      const g = this._grabOffset();
+      lx -= (s.off[0] - s.sx / 2) / 10 + g.x / P;
+      lz -= (s.off[2] - s.sz / 2) / 10 + g.z / P;
+    }
     let gx = Math.round(lx - fw / 2), gz = Math.round(lz - fd / 2);
     if (side) {
       // Hug the face being pointed at rather than centring into it.
@@ -907,7 +946,7 @@ export class Game {
     } else {
       // Settle downward until studs bite or something is in the way.
       while (!this._studJoin(s, x, y, z) && this._fits(s, x, y - 1, z)) y--;
-      if (!this._studJoin(s, x, y, z) && !this._threadJoin(s, x, y, z) && !this._barJoin(s, x, y, z)) return null;
+      if (!this._studJoin(s, x, y, z) && !this._threadJoin(s, x, y, z) && !this._barJoin(s, x, y, z) && !this._restJoin(s, x, y, z)) return null;
     }
     return { x, y, z };
   }
@@ -941,6 +980,7 @@ export class Game {
         // Keep whatever hangs below the brick in hand clear of the desk.
         const s = this._shape(h.rot);
         p.y -= Math.min(0, s.minY - s.off[1]) * TICK;
+        if (h.grab) { const g = this._grabOffset(); p.x -= g.x; p.z -= g.z; }
         h.target.copy(p);
       }
     }
@@ -1036,9 +1076,12 @@ export class Game {
         this.press = { placed: true };
         return;
       }
-      const brick = this._pickAt();
+      this.raycaster.setFromCamera(this.pointer, this.camera);
+      const hit = this.raycaster.intersectObjects(this.meshes, false)[0];
+      const brick = hit ? hit.object.userData.brick : null;
       if (brick) {
-        this._pickUp(brick, e.shiftKey);
+        // Ctrl: hold it by the spot that was clicked, not by its middle.
+        this._pickUp(brick, e.shiftKey, e.ctrlKey || e.metaKey ? hit.point : null);
         this.press = { x: e.clientX, y: e.clientY, moved: false, picked: true };
       } else {
         this.press = null;

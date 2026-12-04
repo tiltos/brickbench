@@ -40,6 +40,7 @@ npm run preview   # serves dist/ locally to check it
 | --- | --- |
 | Click a brick | Pick up it and everything built on it; click again to place |
 | Shift-click a brick | Take just that one brick |
+| Ctrl-click a brick | Hold it by the spot you clicked, not its middle |
 | Drag a brick | Carry and drop in one motion |
 | Click or drag a part in the palette | Tip one into the tray, or carry it straight to the build |
 | `R` / `Q` | Turn what you are holding |
@@ -91,11 +92,14 @@ npm run ldraw -- 4081b --ok         # it really does reach past its footprint: s
 npm run ldraw -- --remove 99563     # back to the hand-built shape
 npm run ldraw -- --list             # what is converted
 npm run ldraw                       # rebuild them all and list anything to check
+npm run ldraw -- --audit            # compare every part in the catalogue with LDraw; writes nothing
 ```
+
+`--audit` lays every recipe against its LDraw file and the shadow library and lists where they differ: stud counts and positions, height, overhang, hollow studs, and bars or clips the bench does not know about. Technic pins and axles are drawn lying down in LDraw, so their size lines can be ignored.
 
 Reload the page to see it. The meshes are baked into `src/ldraw.js` and the choices kept in `tools/ldraw-parts.json`; commit both.
 
-Only the look changes: the part's size, studs and collisions still come from its recipe in `src/parts.js`. A part with studs is lined up by laying the mesh's studs over the recipe's, so it lands in the right place facing the right way. The tool prints a `check:` line when the two disagree. If the real part simply overhangs (a clip, a bar frame), add `--ok`. If the stud counts or the height differ, the recipe is wrong and needs correcting.
+Only the look changes: the part's size, studs and collisions still come from its recipe in `src/parts.js`. A part with studs is lined up by laying the mesh's studs over the recipe's, so it lands in the right place facing the right way. The tool prints a `check:` line when the two disagree. If the real part simply overhangs (a clip, a bar frame), or has studs that are only for show (inside a crate, or between grid cells on top of a cone), add `--ok`; such studs stay in the mesh. If the stud counts or the height differ, the recipe is wrong and needs correcting.
 
 ### Bars and clips
 

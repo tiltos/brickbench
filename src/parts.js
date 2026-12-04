@@ -154,7 +154,7 @@ slope('s18_4x2', 'Slope 18° 4 × 2', '18° 4×2', 2, 4, 3, 1);
 slope('s65_2x1x2', 'Slope 65° 2 × 1 × 2', '65° 2×1×2', 1, 2, 6, 1);
 slope('s75_2x1x3', 'Slope 75° 2 × 1 × 3', '75° 2×1×3', 1, 2, 9, 1);
 slope('s75_2x2x3', 'Slope 75° 2 × 2 × 3', '75° 2×2×3', 2, 2, 9, 1);
-slope('s55_6x1x5', 'Slope 55° 6 × 1 × 5', '55° 6×1×5', 1, 6, 15, 1);
+slope('s55_6x1x5', 'Slope 55° 6 × 1 × 5', '55° 6×1×5', 1, 6, 15, 2);
 function inverted(id, label, short, w, d, flat) {
   add('sloped', id, label, short, w, d, 3,
     (k) => k.px([[0, 0], [flat, 0], [d, 2.4], [d, 3], [0, 3]]), { socks: (i, j) => j < flat });
@@ -188,16 +188,20 @@ function curved(id, label, short, w, d, h, flat) {
 }
 curved('c2x1', 'Slope curved 2 × 1', 'Curved 2×1', 1, 2, 2, 0);
 curved('c2x2', 'Slope curved 2 × 2', 'Curved 2×2', 2, 2, 2, 0);
-curved('c3x1', 'Slope curved 3 × 1', 'Curved 3×1', 1, 3, 2, 0);
-curved('c3x2', 'Slope curved 3 × 2', 'Curved 3×2', 2, 3, 2, 0);
+curved('c3x1', 'Slope curved 3 × 1', 'Curved 3×1', 1, 3, 3, 0);
+curved('c3x2', 'Slope curved 3 × 2', 'Curved 3×2', 2, 3, 3, 0);
 curved('c4x1', 'Slope curved 4 × 1', 'Curved 4×1', 1, 4, 3, 0);
 curved('c4x2', 'Slope curved 4 × 2', 'Curved 4×2', 2, 4, 3, 0);
 curved('c2x2s', 'Slope curved 2 × 2 with studs', 'Curved 2×2 studs', 2, 2, 3, 1);
-curved('c2x4s', 'Brick curved 2 × 4 × 1⅓ with studs', 'Bonnet 2×4', 4, 2, 4, 1);
+// The studs sit a brick up; the curve behind them rises a plate higher.
+add('curved', 'c2x4s', 'Brick curved 2 × 4 × 1⅓ with studs', 'Bonnet 2×4', 4, 2, 4, (k) => k.px(bow(2, 4, 1)), {
+  studs: [0, 1, 2, 3].map((i) => [i, 0, 12]),
+  cols: () => [0, 1, 2, 3].flatMap((i) => [[i, 0, 0, 12, 's'], [i, 1, 0, 16, 's']]),
+});
 curved('c3x1s', 'Slope curved 3 × 1 with stud', 'Curved 3×1 stud', 1, 3, 3, 1);
 add('curved', 'c4x1d', 'Slope curved 4 × 1 double', 'Double 4×1', 1, 4, 2,
   (k) => k.px([[0, 0], [4, 0], ...arc(3, 0.4, 1, 1.6, 0, 90, 8), ...arc(1, 0.4, 1, 1.6, 90, 180, 8)]),
-  { studs: (i, j) => j === 1 || j === 2 });
+  { studs: none });
 function arch(id, label, d, h, rise) {
   const a = d / 2 - 1; // half the opening
   add('curved', id, label, label.replace('Brick arch ', 'Arch ').replace(/ × /g, '×'), 1, d, h,
@@ -218,12 +222,23 @@ function arch(id, label, d, h, rise) {
 arch('a1x3', 'Brick arch 1 × 3', 3, 3, 2);
 arch('a1x4', 'Brick arch 1 × 4', 4, 3, 2);
 arch('a1x6', 'Brick arch 1 × 6', 6, 3, 2);
-arch('a1x3x2', 'Brick arch 1 × 3 × 2', 3, 6, 5);
 arch('a1x4x2', 'Brick arch 1 × 4 × 2', 4, 6, 5);
 arch('a1x6x2', 'Brick arch 1 × 6 × 2', 6, 6, 5);
 arch('a1x8x2', 'Brick arch 1 × 8 × 2', 8, 6, 5);
-arch('a1x3x3', 'Brick arch 1 × 3 × 3', 3, 9, 8);
-arch('a1x6x3', 'Brick arch 1 × 6 × 3', 6, 9, 8);
+// Half arches: a foot at one end, sweeping up and over to a studded top at
+// the other. spans is each stud row's solid stretch, in ticks.
+function halfArch(id, label, h, spans, studs) {
+  add('curved', id, label, label.replace('Brick arch ', 'Arch ').replace(/ × /g, '×'), 1, spans.length, h,
+    (k) => spans.forEach(([y0, y1], j) => k.box(0, 1, y0 / 4, y1 / 4, j, j + 1)),
+    {
+      studs,
+      socks: spans.map(([y0], j) => [0, j, y0]).filter(([, , y0]) => y0 === 0),
+      cols: () => spans.map(([y0, y1], j) => [0, j, y0, y1, 's']),
+    });
+}
+halfArch('a1x3x2', 'Brick arch 1 × 3 × 2', 6, [[15, 24], [0, 24], [0, 12]], [[0, 0, 24], [0, 1, 24], [0, 2, 12]]);
+halfArch('a1x3x3', 'Brick arch 1 × 3 × 3', 9, [[26, 36], [0, 36], [0, 24]], [[0, 0, 36], [0, 1, 36], [0, 2, 24]]);
+halfArch('a1x6x3', 'Brick arch 1 × 6 × 3', 10, [[32, 36], [32, 36], [30, 40], [24, 40], [0, 36], [0, 26]], [[0, 0, 36], [0, 1, 36]]);
 
 // ------------------------------------------------- bricks round and cones
 const can = (n, h) => (k) => k.lathe(n / 2, n / 2, [[0, 0], [n / 2, 0], [n / 2, h], [0, h]], n > 2 ? 10 : 7);
@@ -245,9 +260,9 @@ add('round', 'cone4', 'Cone 4 × 4 × 2', 'Cone 4×4×2', 4, 4, 6,
   (k) => k.lathe(2, 2, [[0, 0], [2, 0], [2, 1], [1, 6], [0, 6]], 10),
   { studs: (i, j) => i > 0 && i < 3 && j > 0 && j < 3, socks: roundMask(4) });
 const domeLine = (r, h) => [[0, 0], [r, 0], ...arc(0, 0.6, r, h - 0.6, 0, 90, 8)];
-add('round', 'dome2', 'Brick round 2 × 2 dome top', 'Dome 2×2', 2, 2, 4, (k) => {
-  k.lathe(1, 1, domeLine(1, 3.6), 8);
-  k.stud(1, 1, 3.4);
+add('round', 'dome2', 'Brick round 2 × 2 dome top', 'Dome 2×2', 2, 2, 3, (k) => {
+  k.lathe(1, 1, domeLine(1, 3), 8);
+  k.stud(1, 1, 2.8);
 }, { studs: none });
 add('round', 'dome3', 'Brick round 3 × 3 dome top', 'Dome 3×3', 3, 3, 4,
   (k) => k.lathe(1.5, 1.5, [[0, 0], [1.5, 0], ...arc(0, 0.6, 1.5, 3.4, 0, 70, 8), [0, 4]], 10),
@@ -257,24 +272,31 @@ add('round', 'dome3', 'Brick round 3 × 3 dome top', 'Dome 3×3', 3, 3, 4,
 add('round', 'mac2', 'Brick round corner 2 × 2 macaroni', 'Macaroni 2×2', 2, 2, 3, (k) => k.py(quarter(2, 1)),
   { studs: ringMask(2, 1), socks: ringMask(2, 1), mask: (i, j) => i + j > 0 });
 add('round', 'mac4', 'Brick round corner 4 × 4 macaroni', 'Macaroni 4×4', 4, 4, 3, (k) => k.py(quarter(4, 2)),
-  { mask: ringMask(4, 2) });
+  { mask: ringMask(4, 2), studs: [[0, 3], [2, 2], [3, 0]] });
 
 // ----------------------------------------------------------- bricks wedged
-function wedge(id, label, short, w, d, outline) {
-  add('wedged', id, label, short, w, d, 3, (k) => k.py(outline), { studs: studFits(outline), socks: studFits(outline) });
+// studs: where the real part has them, when that is fewer than would fit.
+function wedge(id, label, short, w, d, outline, studs) {
+  add('wedged', id, label, short, w, d, 3, (k) => k.py(outline), { studs: studs || studFits(outline), socks: studFits(outline) });
 }
-function wedgePair(id, label, short, w, d, outline) {
-  wedge(`${id}R`, `${label} right`, `${short} R`, w, d, outline);
-  wedge(`${id}L`, `${label} left`, `${short} L`, w, d, mirror(outline, w));
+function wedgePair(id, label, short, w, d, outline, studs) {
+  wedge(`${id}R`, `${label} right`, `${short} R`, w, d, outline, studs);
+  wedge(`${id}L`, `${label} left`, `${short} L`, w, d, mirror(outline, w), studs && ((i, j) => studs(w - 1 - i, j)));
 }
-wedgePair('w3x2', 'Wedge 3 × 2', 'Wedge 3×2', 2, 3, [[0, 0], [2, 0], [2, 1], [1, 3], [0, 3]]);
-wedgePair('w4x2', 'Wedge 4 × 2', 'Wedge 4×2', 2, 4, [[0, 0], [2, 0], [2, 1], [1, 4], [0, 4]]);
+wedgePair('w3x2', 'Wedge 3 × 2', 'Wedge 3×2', 2, 3, [[0, 0], [2, 0], [2, 1], [1, 3], [0, 3]], (i) => i === 0);
+wedgePair('w4x2', 'Wedge 4 × 2', 'Wedge 4×2', 2, 4, [[0, 0], [2, 0], [2, 1], [1, 4], [0, 4]], (i) => i === 0);
 wedgePair('w2x1', 'Wedge 2 × 1 with 45° cut', 'Wedge 2×1', 1, 2, [[0, 0], [1, 0], [1, 1], [0.3, 2], [0, 2]]);
-wedge('wf2', 'Brick facet 2 × 2', 'Facet 2×2', 2, 2, [[0, 0], [2, 0], [2, 1], [1, 2], [0, 2]]);
-wedge('wf3', 'Brick facet 3 × 3', 'Facet 3×3', 3, 3, [[0, 0], [3, 0], [3, 1], [1, 3], [0, 3]]);
-wedge('wf4', 'Brick facet 4 × 4', 'Facet 4×4', 4, 4, [[0, 0], [4, 0], [4, 2], [2, 4], [0, 4]]);
+wedge('wf2', 'Brick facet 2 × 2', 'Facet 2×2', 2, 2, [[0, 0], [2, 0], [2, 1], [1, 2], [0, 2]], (i, j) => i + j === 1);
+wedge('wf3', 'Brick facet 3 × 3', 'Facet 3×3', 3, 3, [[0, 0], [3, 0], [3, 1], [1, 3], [0, 3]], (i, j) => i + j === 2);
+wedge('wf4', 'Brick facet 4 × 4', 'Facet 4×4', 4, 4, [[0, 0], [4, 0], [4, 2], [2, 4], [0, 4]], (i, j) => i + j === 3);
 wedge('w4x4', 'Wedge 4 × 4 taper', 'Taper 4×4', 4, 4, [[0, 0], [4, 0], [3, 4], [1, 4]]);
-wedge('w3x4', 'Wedge 3 × 4 bow', 'Bow 3×4', 4, 3, [[0, 0], [4, 0], [4, 1], [3, 3], [1, 3], [0, 1]]);
+// Two full-height wings with a stud each, and a 2 × 2 deck a plate lower between them.
+const bowWedge = [[0, 0], [4, 0], [4, 1], [3, 3], [1, 3], [0, 1]];
+add('wedged', 'w3x4', 'Wedge 3 × 4 bow', 'Bow 3×4', 4, 3, 3, (k) => k.py(bowWedge), {
+  studs: [[0, 0, 12], [3, 0, 12], [1, 1, 8], [1, 2, 8], [2, 1, 8], [2, 2, 8]],
+  socks: studFits(bowWedge),
+  cols: () => [0, 1, 2, 3].flatMap((i) => [0, 1, 2].map((j) => [i, j, 0, i % 3 ? 8 : 12, 's'])),
+});
 wedge('w6x4', 'Wedge 6 × 4 taper', 'Taper 6×4', 4, 6, [[0, 0], [4, 0], [4, 2], [3, 6], [1, 6], [0, 2]]);
 
 // ---------------------------------------------------------- bricks special
@@ -359,6 +381,15 @@ panel('pn1x2x3', 'Panel 1 × 2 × 3', '1×2×3', 2, 9);
 panel('pn1x4x3', 'Panel 1 × 4 × 3', '1×4×3', 4, 9);
 panel('pn1x6x5', 'Panel 1 × 6 × 5', '1×6×5', 6, 15);
 panel('pn3x3x6c', 'Panel 3 × 3 × 6 corner', '3×3×6 corner', 3, 18, 3);
+{
+  // A curved wall: its two ends stop a brick short of the top and carry a stud each.
+  const low = [[0, 1], [0, 2], [1, 0], [2, 0]], high = [[1, 1], [1, 2], [2, 1]];
+  Object.assign(PARTS.pn3x3x6c, {
+    studs: [[0, 2, 60], [2, 0, 60]],
+    mask: (i, j) => [...low, ...high].some(([a, b]) => a === i && b === j),
+    cols: () => [...low.map(([i, j]) => [i, j, 0, 60, 's']), ...high.map(([i, j]) => [i, j, 0, 72, 's'])],
+  });
+}
 
 // ------------------------------------------------------- windows and doors
 function frame(id, label, short, w, d, h, { glass = true, door = false } = {}) {
@@ -394,7 +425,7 @@ add('windows', 'wnArch', 'Window 1 × 2 × 2⅔ with rounded top', 'Arched 1×2�
 
 // ------------------------------------------------------------- windscreens
 // w is the width, d the depth; the glass leans back onto a studded top bar.
-function windscreen(id, label, short, w, d, h) {
+function windscreen(id, label, short, w, d, h, studs = (i, j) => j === 0) {
   add('windscreens', id, label, short, w, d, h, (k) => {
     const t = 0.16;
     k.py(rect(w, d), [[[t, t], [w - t, t], [w - t, d - t], [t, d - t]]], 0, 1);
@@ -403,15 +434,16 @@ function windscreen(id, label, short, w, d, h) {
     const side = [[0, 1], [d, 1], [1, h], [0, h]];
     k.px(side, null, 0, t);
     k.px(side, null, w - t, w);
-  }, { studs: (i, j) => j === 0 });
+  }, { studs });
 }
-windscreen('ws2x4x2', 'Windscreen 2 × 4 × 2', '2×4×2', 4, 2, 6);
+const ends = (w) => (i, j) => j === 0 && (i === 0 || i === w - 1);
+windscreen('ws2x4x2', 'Windscreen 2 × 4 × 2', '2×4×2', 4, 2, 6, (i, j) => j === 0 || i === 0 || i === 3);
 windscreen('ws2x4x3', 'Windscreen 2 × 4 × 3', '2×4×3', 4, 2, 9);
 windscreen('ws2x6x2', 'Windscreen 2 × 6 × 2', '2×6×2', 6, 2, 6);
-windscreen('ws3x4x1', 'Windscreen 3 × 4 × 1⅓', '3×4×1⅓', 4, 3, 4);
-windscreen('ws3x6x2', 'Windscreen 3 × 6 × 2', '3×6×2', 6, 3, 6);
-windscreen('ws4x4x3', 'Windscreen 4 × 4 × 3', '4×4×3', 4, 4, 9);
-windscreen('ws6x4x2', 'Windscreen 6 × 4 × 2 canopy', '6×4×2', 4, 6, 6);
+windscreen('ws3x4x1', 'Windscreen 3 × 4 × 1⅓', '3×4×1⅓', 4, 3, 4, ends(4));
+windscreen('ws3x6x2', 'Windscreen 3 × 6 × 2', '3×6×2', 6, 3, 6, ends(6));
+windscreen('ws4x4x3', 'Windscreen 4 × 4 × 3', '4×4×3', 4, 4, 9, none);
+windscreen('ws6x4x2', 'Windscreen 6 × 4 × 2 canopy', '6×4×2', 4, 6, 6, none);
 
 // -------------------------------------------------- bars, ladders, fences
 const slots = (n, z0, pitch, width, y0, y1) => Array.from({ length: n }, (_, i) => [
@@ -432,19 +464,20 @@ add('fences', 'f1x4x2s', 'Fence 1 × 4 × 2 spindled', 'Spindled 1×4×2', 1, 4,
   k.box(0.15, 0.85, 5, 6, 0, 4);
   for (let i = 0; i < 6; i++) k.lathe(0.5, 0.45 + i * 0.62, [[0, 1], [0.12, 1], [0.2, 2], [0.1, 3.4], [0.16, 5], [0, 5]], 3);
 }, { studs: [[0, 0], [0, 3]] });
-function rail(id, label, short, d) {
+// feet: the stud rows the posts stand on.
+function rail(id, label, short, d, feet = [0, d - 1], studs = none) {
   add('fences', id, label, short, 1, d, 6, (k) => {
-    for (const z of [0, d - 1]) {
+    for (const z of feet) {
       k.box(0, 1, 0, 1, z, z + 1);
       k.rod([0.5, 1, z + 0.5], [0.5, 5.6, z + 0.5], 0.14);
     }
     k.rod([0.5, 5.6, 0.32], [0.5, 5.6, d - 0.32], 0.14);
     k.rod([0.5, 3.3, 0.5], [0.5, 3.3, d - 0.5], 0.1);
-  }, { studs: none, socks: (i, j) => j === 0 || j === d - 1, col: { hx: 0.2, hz: (d * P) / 2 - 0.01 } });
+  }, { studs, socks: (i, j) => feet.includes(j), col: { hx: 0.2, hz: (d * P) / 2 - 0.01 } });
 }
-rail('bar1x4x2', 'Bar 1 × 4 × 2', 'Bar 1×4×2', 4);
+rail('bar1x4x2', 'Bar 1 × 4 × 2', 'Bar 1×4×2', 4, [1, 2]);
 rail('bar1x6x2', 'Bar 1 × 6 × 2', 'Bar 1×6×2', 6);
-rail('bar1x8x2', 'Bar 1 × 8 × 2', 'Bar 1×8×2', 8);
+rail('bar1x8x2', 'Bar 1 × 8 × 2', 'Bar 1×8×2', 8, [1, 6], [[0, 1, 24], [0, 6, 24]]);
 function ladder(id, label, short, h) {
   add('fences', id, label, short, 1, 2, h, (k) => {
     k.box(0, 1, 0, 1, 0, 2);
@@ -458,16 +491,16 @@ ladder('lad2', 'Ladder 1 × 2 × 2', 'Ladder 1×2×2', 6);
 ladder('lad5', 'Ladder 1 × 2 × 5', 'Ladder 1×2×5', 15);
 
 // -------------------------------------------------------------- containers
-function crate(id, label, short, w, d, h) {
+function crate(id, label, short, w, d, h, studs = none) {
   add('containers', id, label, short, w, d, h, (k) => {
     const t = 0.16;
     k.box(0, w, 0, 0.6, 0, d);
     k.py(rect(w, d), [[[t, t], [w - t, t], [w - t, d - t], [t, d - t]]], 0.4, h);
-  }, { studs: none });
+  }, { studs });
 }
-crate('ctBox1', 'Container box 2 × 2 × 1', 'Box 2×2×1', 2, 2, 3);
-crate('ctBox2', 'Container box 2 × 2 × 2', 'Box 2×2×2', 2, 2, 6);
-crate('ctCrate', 'Container crate 3 × 4 × 1⅔', 'Crate 3×4', 3, 4, 5);
+crate('ctBox1', 'Container box 2 × 2 × 1', 'Box 2×2×1', 2, 2, 3.5);
+crate('ctBox2', 'Container box 2 × 2 × 2', 'Box 2×2×2', 2, 2, 6, () => true); // closed top, four studs
+crate('ctCrate', 'Container crate 3 × 4 × 1⅔', 'Crate 3×4', 3, 4, 5.5);
 crate('ctBox4', 'Container box 4 × 4 × 3', 'Box 4×4×3', 4, 4, 9);
 add('containers', 'ctCup', 'Container cupboard 2 × 3 × 2', 'Cupboard 2×3×2', 3, 2, 6, (k) => {
   const t = 0.15;
@@ -476,8 +509,8 @@ add('containers', 'ctCup', 'Container cupboard 2 × 3 × 2', 'Cupboard 2×3×2',
   k.box(0, 3, 5.4, 6, 0, 2);
   k.box(t, 3 - t, 2.8, 3.1, t, 1.9);
 });
-add('containers', 'ctBarrel', 'Container barrel 2 × 2 × 2', 'Barrel 2×2×2', 2, 2, 6,
-  (k) => k.lathe(1, 1, [[0, 0], [0.8, 0], [1, 2], [1, 4], [0.82, 6], [0.68, 6], [0.86, 4], [0.86, 2], [0.68, 0.5], [0, 0.5]], 9),
+add('containers', 'ctBarrel', 'Container barrel 2 × 2 × 2', 'Barrel 2×2×2', 2, 2, 5.5,
+  (k) => k.lathe(1, 1, [[0, 0], [0.8, 0], [1, 2], [1, 3.6], [0.82, 5.5], [0.68, 5.5], [0.86, 3.6], [0.86, 2], [0.68, 0.5], [0, 0.5]], 9),
   { studs: none });
 add('containers', 'ctChest', 'Container treasure chest 2 × 4', 'Chest 2×4', 4, 2, 5, (k) => {
   k.box(0, 4, 0, 3, 0, 2);
@@ -633,9 +666,10 @@ add('plates', 'pr1bar', 'Plate round 1 × 1 with horizontal bar', 'Round 1×1 ba
   roundPlate(k);
   k.rod([0.9, 0.5, 0.5], [2, 0.5, 0.5], 0.13);
 });
-const holeMask = (i, j) => { const m = Math.hypot(i - 2.5, j - 2.5); return m >= 1.2 && m <= 2.6; };
+// The hole is only axle-sized: the four studs around it are there.
+const holeMask = (i, j) => Math.hypot(i - 2.5, j - 2.5) <= 2.6;
 add('plates', 'pr6h', 'Plate round 6 × 6 with hole', 'Round 6×6 hole', 6, 6, 1,
-  (k) => k.lathe(3, 3, [[1, 0], [3, 0], [3, 1], [1, 1], [1, 0]], 14), { studs: holeMask, socks: holeMask });
+  (k) => k.lathe(3, 3, [[0.3, 0], [3, 0], [3, 1], [0.3, 1], [0.3, 0]], 14), { studs: holeMask, socks: holeMask });
 
 // A 1 × 2 tile with a quarter-round bite out of one corner, to sit around a stud.
 const notch = [[0, 0], [1, 0], ...arc(1, 2, 0.5, 0.5, 270, 180, 8), [0, 2]];
@@ -645,10 +679,13 @@ add('tilesSpecial', 'tsClip', 'Tile special 1 × 1 with clip', 'Clip 1×1', 1, 1
   k.shell(1);
   for (const x of [0.16, 0.68]) k.box(x, x + 0.16, 1, 2.2, 0.24, 0.76, { bv: 0.012 });
 }, { studs: none, boxes: [[0, 10, 0, 4, 0, 10, 's'], [1, 9, 4, 9, 3, 7, 'c']] });
+// The inner corner cell holds only a sliver of the ring: left free, so a 2 × 2
+// macaroni nests inside.
+const macMask3 = (i, j) => { const m = Math.hypot(i + 0.5, j + 0.5); return m >= 2.35 && m <= 3; };
 add('tilesRound', 'trMac3', 'Tile round corner 3 × 3 macaroni', 'Macaroni 3×3', 3, 3, 1, (k) => k.py(quarter(3, 2)),
-  { studs: none, socks: ringMask(3, 2), mask: (i, j) => { const m = Math.hypot(i + 0.5, j + 0.5); return m >= 2 && m <= 3; } });
+  { studs: none, socks: ringMask(3, 2), mask: macMask3 });
 add('round', 'mac3', 'Brick round corner 3 × 3 macaroni', 'Macaroni 3×3', 3, 3, 3, (k) => k.py(quarter(3, 2)),
-  { studs: ringMask(3, 2), socks: ringMask(3, 2), mask: (i, j) => { const m = Math.hypot(i + 0.5, j + 0.5); return m >= 2 && m <= 3; } });
+  { studs: ringMask(3, 2), socks: ringMask(3, 2), mask: macMask3 });
 slope('s18_2x1', 'Slope 18° 2 × 1 × ⅔ with grille', '18° 2×1', 1, 2, 2, 0);
 
 add('special', 'x2s4', 'Brick special 1 × 2 × 1⅔ with 4 studs on 1 side', '1×2×1⅔ 4 studs', 1, 2, 5, (k) => {

@@ -4,6 +4,9 @@
 // corner. Derived from the LDCad shadow library
 // (https://github.com/RolandMelkert/LDCadShadowLibrary), CC BY-SA 4.0.
 export const SNAPS = {
+  bar1x4x2: { bars: [[5,14,38,1,7],[5,14,2,1,7],[5,22,20,2,26]] },
+  bar1x8x2: { bars: [[5,14,40,1,12],[5,14,75,1,7],[5,14,5,1,7],[5,22,40,2,20],[5,6,40,2,19]] },
+  cone2: { clips: [[10,24,10,1,4]] },
   skArm: { clips: [[1,2,3,1,4],[9,2,16,1,4]] },
   spear: { bars: [[5,2,5,1,4]] },
   tsClip: { clips: [[5,7,5,2,4]] },

@@ -229,8 +229,13 @@ export function getPartGeometry(def) {
   if (!cache.has(def.id)) {
     const b = new Builder();
     const seg = def.studList.length > 64 ? 3 : 6;
+    // A converted mesh brings its own hollow studs; the bench draws the rest.
+    const own = (LDRAW[def.id] && !def.glass && LDRAW[def.id].s) || [];
     for (const [i, j, y] of def.studList) {
-      addStud(b, (i + 0.5 - def.w / 2) * P, (j + 0.5 - def.d / 2) * P, y * TICK, seg);
+      const x = (i + 0.5 - def.w / 2) * P, z = (j + 0.5 - def.d / 2) * P;
+      let mine = true;
+      for (let k = 0; k < own.length; k += 2) if (Math.abs(own[k] - x) < 0.05 && Math.abs(own[k + 1] - z) < 0.05) mine = false;
+      if (mine) addStud(b, x, z, y * TICK, seg);
     }
     // A converted mesh, where there is one, stands in for the hand-built shape.
     if (LDRAW[def.id] && !def.glass) ldraw(b, def, LDRAW[def.id]);
